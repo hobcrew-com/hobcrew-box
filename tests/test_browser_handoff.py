@@ -1,0 +1,212 @@
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import socketserver
+import tempfile
+import threading
+import time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from fastapi import FastAPI, Request, WebSocket
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from hobcrew_browser_handoff import routes, state, tool
+from tools.bot_desktop import lease
+
+ORIGIN = "https://crew.example.test"
+
+
+def identity(request):
+    user = request.headers.get("x-test-user")
+    if not user:
+        return None
+    return SimpleNamespace(provider="basic", issuer="", org_id="", user_id=user,
+                           expires_at=time.time() + 600)
+
+
+class HandoffCase(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory(prefix="handoff-test-")
+        self.addCleanup(self.directory.cleanup)
+        self.home = Path(self.directory.name)
+        env = patch.dict(os.environ, {"HOBCREW_HANDOFF_HOME": str(self.home),
+                                     "HOBCREW_HANDOFF_ORIGIN": ORIGIN,
+                                     "HERMES_HOME": str(self.home)})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def create(self, reason="Přihlaste se do testovacího účtu."):
+        return state.create(self.home, "conversation", reason)["id"]
+
+
+class StateTests(HandoffCase):
+    def test_profile_and_origin_validation(self):
+        self.assertEqual(state.profile_home(self.home), self.home)
+        self.assertIsNone(state.profile_home(self.home.parent))
+        self.assertIsNone(state.lookup("../../etc/passwd"))
+        for unsafe in ("http://example.test", "https://a@b.test", "https://example.test/path"):
+            with patch.dict(os.environ, {"HOBCREW_HANDOFF_ORIGIN": unsafe}):
+                self.assertIsNone(state.origin())
+
+    def test_only_one_claim_wins(self):
+        ident = self.create()
+        with ThreadPoolExecutor(6) as pool:
+            claims = list(pool.map(lambda index: state.claim(ident, str(index)), range(6)))
+        winners = [(str(i), secret) for i, secret in enumerate(claims) if secret]
+        self.assertEqual(len(winners), 1)
+        principal, secret = winners[0]
+        self.assertIsNone(state.connect(ident, "other", secret))
+        self.assertTrue(state.connect(ident, principal, secret))
+        self.assertIsNone(state.connect(ident, principal, secret))
+        self.assertFalse(state.hand_back(ident, "other", secret))
+        self.assertTrue(state.hand_back(ident, principal, secret))
+        self.assertFalse(state.connection_allowed(state.lookup(ident)))
+        state.finish(ident)
+        self.assertEqual(state.lookup(ident)["status"], "completed")
+        self.assertIsNone(state.claim(ident, principal))
+
+    def test_expired_connection_can_be_replaced(self):
+        ident = self.create()
+        self.assertIsNone(state.create(self.home, "other", "Another request"))
+        secret = state.claim(ident, "owner")
+        with patch.object(state.time, "time", return_value=time.time() + state.CONNECT_TTL + 1):
+            self.assertIsNone(state.connect(ident, "owner", secret))
+            self.assertNotEqual(self.create(), ident)
+        with patch.object(state.time, "time", return_value=time.time() + state.LINK_TTL + 1):
+            self.assertIsNone(state.claim(ident, "owner"))
+
+    def test_tool_publishes_only_to_the_current_chat_and_waits(self):
+        def announce(ids, url):
+            self.assertEqual(ids, ("conversation", "session", None))
+            ident = url.rsplit("/", 1)[1]
+            secret = state.claim(ident, "owner")
+            state.connect(ident, "owner", secret)
+            state.hand_back(ident, "owner", secret)
+            state.finish(ident)
+            return True
+
+        with (patch("hermes_constants.get_hermes_home", return_value=self.home),
+              patch.object(tool, "browser_is_ready", return_value=True),
+              patch.object(tool, "_announce", side_effect=announce)):
+            result = tool.handle({"reason": "Sign in"}, conversation_id="conversation", session_id="session")
+        self.assertIn('"completed"', result)
+
+
+class WebTests(HandoffCase):
+    def setUp(self):
+        super().setUp()
+        app = FastAPI()
+        app.state.ui_surface = "webapp"
+        app.state.auth_required = True
+
+        @app.middleware("http")
+        async def session(request: Request, call_next):
+            request.state.session = identity(request)
+            return await call_next(request)
+
+        @app.websocket("/test-native-observer")
+        async def native_observer(ws: WebSocket):
+            from hermes_cli.web_routers.display import _bridge
+            await ws.accept()
+            await _bridge(ws, {"hermes_home": str(self.home), "viewer_id": "native-observer"})
+
+        app.include_router(routes.router)
+        self.client = self.enterContext(TestClient(app, base_url=ORIGIN))
+        self.enterContext(patch("hermes_cli.dashboard_auth.middleware.peek_session", side_effect=identity))
+        self.enterContext(patch("hermes_cli.web_server_chat._ws_request_is_allowed", return_value=True))
+        self.enterContext(patch("hermes_cli.browser_credential.generation", return_value="current"))
+        self.enterContext(patch("hermes_cli.browser_credential.is_current", return_value=True))
+        self.headers = {"origin": ORIGIN, "x-test-user": "owner"}
+
+    def start_rfb(self):
+        class Screen(socketserver.BaseRequestHandler):
+            def handle(self):
+                self.request.sendall(b"RFB 003.008\n")
+                while self.request.recv(4096):
+                    pass
+
+        directory = self.home / "bot-desktop"
+        directory.mkdir()
+        screen = socketserver.ThreadingUnixStreamServer(str(directory / "rfb.sock"), Screen)
+        screen.daemon_threads = True
+        threading.Thread(target=screen.serve_forever, daemon=True).start()
+        self.addCleanup(screen.server_close)
+        self.addCleanup(screen.shutdown)
+
+    def test_authentication_and_html(self):
+        ident = self.create('<script>alert("no")</script>')
+        url = f"/browser-handoff/{ident}"
+        self.assertEqual(self.client.get(url).status_code, 401)
+        page = self.client.get(url, headers={**self.headers, "accept-language": "cs"})
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Převzít prohlížeč", page.text)
+        self.assertIn("&lt;script&gt;", page.text)
+        self.assertIn("frame-ancestors 'none'", page.headers["content-security-policy"])
+        self.assertEqual(page.headers["cache-control"], "no-store")
+        self.assertEqual(self.client.get("/browser-handoff/assets/viewer.js", headers=self.headers).status_code, 200)
+        self.assertEqual(self.client.post(f"/api/browser-handoff/{ident}/claim").status_code, 401)
+        self.assertEqual(self.client.post(f"/api/browser-handoff/{ident}/claim",
+                                         headers={**self.headers, "origin": "https://other.example.test"}).status_code, 403)
+
+    def test_hand_back_closes_socket_before_returning_control_and_revokes_link(self):
+        self.start_rfb()
+        ident = self.create()
+        api = f"/api/browser-handoff/{ident}"
+        ticket = self.client.post(api + "/claim", headers=self.headers).json()["ticket"]
+        protocols = ["binary", f"hobcrew.{ticket}"]
+        with self.assertRaises(WebSocketDisconnect):
+            with self.client.websocket_connect(api + "/stream", headers={**self.headers, "x-test-user": "other"},
+                                               subprotocols=protocols):
+                self.fail("another account opened the stream")
+        with self.client.websocket_connect(api + "/stream", headers=self.headers, subprotocols=protocols) as socket:
+            self.assertEqual(socket.receive_bytes(), b"RFB 003.008\n")
+            self.assertTrue(lease.human_holds(str(self.home)))
+            with self.client.websocket_connect("/test-native-observer") as observer:
+                self.assertEqual(observer.receive(), {"type": "websocket.close", "code": 4403,
+                                                      "reason": "Private browser handoff"})
+            self.assertEqual(self.client.post(api + "/complete", headers=self.headers).status_code, 410)
+            complete = self.client.post(api + "/complete",
+                                        headers={**self.headers, "X-Hobcrew-Handoff": ticket})
+            self.assertEqual(complete.json(), {"status": "completed"})
+            self.assertEqual(socket.receive()["type"], "websocket.close")
+        self.assertFalse(lease.human_holds(str(self.home)))
+        self.assertEqual(self.client.get(f"/browser-handoff/{ident}", headers=self.headers).status_code, 410)
+        self.assertEqual(self.client.post(api + "/claim", headers=self.headers).status_code, 410)
+        with self.assertRaises(WebSocketDisconnect):
+            with self.client.websocket_connect(api + "/stream", headers=self.headers, subprotocols=protocols):
+                self.fail("old ticket reopened the stream")
+
+    def test_expiry_closes_the_live_viewer(self):
+        self.start_rfb()
+        ident = self.create()
+        api = f"/api/browser-handoff/{ident}"
+        ticket = self.client.post(api + "/claim", headers=self.headers).json()["ticket"]
+        with self.client.websocket_connect(api + "/stream", headers=self.headers,
+                                           subprotocols=["binary", f"hobcrew.{ticket}"]) as socket:
+            socket.receive_bytes()
+            with patch.object(state.time, "time", return_value=time.time() + state.LINK_TTL + 1):
+                self.assertEqual(socket.receive()["type"], "websocket.close")
+        self.assertFalse(lease.human_holds(str(self.home)))
+        self.assertEqual(state.lookup(ident)["status"], "cancelled")
+
+    def test_disconnection_cancels_instead_of_reporting_success(self):
+        self.start_rfb()
+        ident = self.create()
+        api = f"/api/browser-handoff/{ident}"
+        ticket = self.client.post(api + "/claim", headers=self.headers).json()["ticket"]
+        with self.client.websocket_connect(api + "/stream", headers=self.headers,
+                                           subprotocols=["binary", f"hobcrew.{ticket}"]) as socket:
+            socket.receive_bytes()
+        for _ in range(50):
+            if state.lookup(ident)["status"] == "cancelled":
+                break
+            time.sleep(.01)
+        self.assertEqual(state.lookup(ident)["status"], "cancelled")
+        self.assertFalse(lease.human_holds(str(self.home)))
+
+
+if __name__ == "__main__":
+    unittest.main()

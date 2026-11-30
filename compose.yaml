@@ -72,6 +72,7 @@ services:
       HERMES_GID: "${HERMES_GID:-1000}"
       HERMES_DASHBOARD: "1"
       HERMES_DASHBOARD_HOST: "127.0.0.1"
+      HOBCREW_HANDOFF_ORIGIN: "https://${HERMES_DOMAIN:?set it in instance/.env}"
       # Tools run with HOME=/opt/data instead of the isolated /opt/data/home,
       # so `~/.hermes/...` and `~/.config/himalaya` in cron jobs and skills
       # resolve as they did on a host install. `~/.hermes` relies on the

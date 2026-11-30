@@ -282,7 +282,8 @@ shell:
 docker exec -u 1000:1000 -e HOME=/opt/data hermes hermes computer-use screen status
 ```
 
-- A screen is started only on request and stops after 30 minutes without use
+- A screen starts when the local headed browser needs it, or when someone
+  opens it manually. It stops after 30 minutes without use
   (`bot_desktop.idle_stop_minutes`). With a browser open it takes 1 to 1.5 GB
   of memory, and Hermes does not start one while less than
   `bot_desktop.min_free_memory_mb` is free ("Not enough free memory for a
@@ -299,6 +300,38 @@ docker exec -u 1000:1000 -e HOME=/opt/data hermes hermes computer-use screen sta
   its sign-in; Xvnc listens on a socket in the data directory only.
 - The bot's desktop state and browser profile are in `bot-desktop/` in the
   data directory, and so in the backup.
+
+### One-time browser handoff
+
+When a site needs a person to sign in, the bot opens the page and asks for
+help. Open the link in the chat, sign in to the crew's Webapp if prompted,
+and choose **Take over browser**. After signing in to the site, choose
+**Hand control back**. The bot keeps the browser's sign-in. The viewer
+disconnects and the same link cannot be used again. An unopened link expires
+after ten minutes. If the connection drops, ask the bot for a new link.
+
+In a connected chat the bot can wait for the handoff and continue. For a
+scheduled run or a channel that only delivers a final reply, the link is in
+that reply. Tell the bot to continue after handing control back.
+
+The Compose setup uses the crew's existing HTTPS Webapp for this feature.
+The viewer shows the bot's desktop, including its local Chromium. Profiles
+that explicitly set `browser.headed: false` or `bot_desktop.auto_start: false`
+can keep those settings. For handoff, enable the headed local browser and
+start the screen before opening the website. Cloud browsers, externally
+attached browsers and local profiles shared across bots are outside this
+flow. Each crew needs its own authenticated Webapp. Bots within the same
+crew still share a system account.
+
+Run the tests using the Docker image you built:
+
+```bash
+docker run --rm --network none --user hermes --workdir /opt/hermes \
+  --mount "type=bind,source=$PWD/tests,target=/test,readonly" \
+  -e PYTHONPATH=/opt/hermes --entrypoint /opt/hermes/.venv/bin/python \
+  hobcrew-browser-handoff:verify -m unittest discover -s /test -v
+```
+
 
 ## Look of the Webapp
 

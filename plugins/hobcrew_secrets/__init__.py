@@ -247,6 +247,10 @@ def register(ctx) -> None:
     ctx.register_tool(name="hobcrew_secrets", toolset="hobcrew", schema=SCHEMA, handler=_tool,
                       description=SCHEMA["description"], emoji="🔑")
     ctx.register_login_backend(_login_backend())
+    from hobcrew_browser_handoff import tool as handoff
+    ctx.register_tool(name="hobcrew_browser_handoff", toolset="hobcrew", schema=handoff.SCHEMA,
+                      handler=handoff.handle, check_fn=handoff.available,
+                      description=handoff.SCHEMA["description"], emoji="🌐")
     ctx.register_system_prompt_section(
         "hobcrew.secrets",
         "Passwords, tokens and sign-ins for apps come from the customer through hobcrew.com, never "
