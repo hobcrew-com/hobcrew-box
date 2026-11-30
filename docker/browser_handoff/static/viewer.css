@@ -1,0 +1,60 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: Canvas;
+  color: CanvasText;
+}
+
+main {
+  max-width: 72rem;
+  margin: auto;
+  padding: clamp(1rem, 4vw, 2.5rem);
+}
+
+h1 {
+  margin-block: 0 1rem;
+  font-size: clamp(1.4rem, 3vw, 2rem);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+
+button {
+  min-height: 2.75rem;
+  padding: .5rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid currentColor;
+  border-radius: .4rem;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: wait;
+}
+
+#open,
+#back {
+  background: #1a57bd;
+  border-color: #1a57bd;
+  color: white;
+}
+
+#screen {
+  height: min(68dvh, 50rem);
+  overflow: hidden;
+  border: 1px solid GrayText;
+  border-radius: .4rem;
+  background: #252627;
+}
+
+[hidden] {
+  display: none !important;
+}

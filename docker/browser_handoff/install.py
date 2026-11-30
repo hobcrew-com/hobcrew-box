@@ -1,0 +1,71 @@
+"""Wire the bundled handoff into the pinned Hermes Webapp at image build time."""
+
+from pathlib import Path
+
+
+def replace_once(path, old, new):
+    source = path.read_text()
+    if source.count(old) != 1:
+        raise RuntimeError(f"{path}: expected one browser handoff integration point: {old!r}")
+    path.write_text(source.replace(old, new, 1))
+
+
+def install(root):
+    cli = root / "hermes_cli"
+    replace_once(
+        cli / "web_server.py",
+        "app.include_router(_display_routes.router)",
+        "app.include_router(_display_routes.router)\n"
+        "from hobcrew_browser_handoff.routes import router as _hobcrew_handoff_router\n"
+        "app.include_router(_hobcrew_handoff_router)",
+    )
+    defaults = cli / "config_defaults.py"
+    replace_once(defaults, "from hermes_cli.config_defaults_auxiliary import _aux",
+                 "import os\n\nfrom hermes_cli.config_defaults_auxiliary import _aux")
+    replace_once(defaults, '        "headed": False,',
+                 '        "headed": bool(os.environ.get("HOBCREW_HANDOFF_ORIGIN")),')
+    replace_once(defaults, '        "auto_start": False,\n        # Refuse to start',
+                 '        "auto_start": bool(os.environ.get("HOBCREW_HANDOFF_ORIGIN")),\n        # Refuse to start')
+    browser = root / "tools" / "browser_session_cloud.py"
+    replace_once(browser, '    return _memo("headed", lambda: browser_cfg("headed", False, _truthy))',
+                 '    from hobcrew_browser_handoff.state import origin\n'
+                 '    return _memo("headed", lambda: browser_cfg("headed", bool(origin()), _truthy))')
+    lifecycle = root / "tools" / "browser_session_lifecycle.py"
+    replace_once(
+        lifecycle,
+        "    return bool(session_info) and bs.human_holds_shared_browser(session_info)",
+        "    if not session_info:\n"
+        "        return False\n"
+        "    from hermes_constants import get_hermes_home\n"
+        "    from hobcrew_browser_handoff.state import open_for_profile\n"
+        "    return bs.human_holds_shared_browser(session_info) or (\n"
+        '        session_info.get("shared_profile") and open_for_profile(get_hermes_home())\n'
+        "    )",
+    )
+    lease = root / "tools" / "bot_desktop" / "lease.py"
+    replace_once(lease, 'def acquire(viewer_id: str, *, profile_key: Optional[str] = None, reason: str = "") -> Lease:',
+                 'def acquire(viewer_id: str, *, profile_key: Optional[str] = None, reason: str = "",\n'
+                 '            unless_human: bool = False) -> Lease:')
+    replace_once(lease, '        if lease.holder == HUMAN and lease.viewer_id == viewer_id:',
+                 '        if lease.holder == HUMAN and (lease.viewer_id == viewer_id or unless_human):')
+    # The built-in Desktop observer normally stays connected during human control.
+    # A Hobcrew sign-in is private to the short-lived viewer, so existing native
+    # watchers must stop receiving frames too.
+    display = cli / "web_routers" / "display.py"
+    replace_once(display, "    async def rfb_to_ws() -> None:\n",
+                 "    def _hobcrew_sign_in_active() -> bool:\n"
+                 "        current = _lease.get(profile_key=profile_home)\n"
+                 '        return current.holder == _lease.HUMAN and (current.viewer_id or "").startswith("hobcrew-")\n'
+                 "\n"
+                 "    async def rfb_to_ws() -> None:\n")
+    replace_once(display, '        return allowed["input"]',
+                 '        return allowed["input"] and not _hobcrew_sign_in_active()')
+    replace_once(display, "            _stamp_activity()\n            await ws.send_bytes(chunk)",
+                 "            if _hobcrew_sign_in_active():\n"
+                 '                await ws.close(code=4403, reason="Private browser handoff")\n'
+                 "                return\n"
+                 "            _stamp_activity()\n            await ws.send_bytes(chunk)")
+
+
+if __name__ == "__main__":
+    install(Path("/opt/hermes"))

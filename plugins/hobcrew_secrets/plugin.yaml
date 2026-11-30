@@ -6,6 +6,7 @@ author: hobcrew-box
 kind: backend
 provides_tools:
   - hobcrew_secrets
+  - hobcrew_browser_handoff
 provides_hooks:
   - pre_tool_call
   - transform_terminal_output
