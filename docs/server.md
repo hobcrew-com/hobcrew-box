@@ -306,7 +306,7 @@ docker exec -u 1000:1000 -e HOME=/opt/data hermes hermes computer-use screen sta
 When a site needs a person to sign in, the bot opens the page and asks for
 help. Open the link in the chat, sign in to the crew's Webapp if prompted,
 and choose **Take over browser**. After signing in to the site, choose
-**Hand control back**. The bot keeps the browser's sign-in. The viewer
+**Return control**. The bot keeps the browser's sign-in. The viewer
 disconnects and the same link cannot be used again. An unopened link expires
 after ten minutes. If the connection drops, ask the bot for a new link.
 
@@ -315,6 +315,10 @@ scheduled run or a channel that only delivers a final reply, the link is in
 that reply. Tell the bot to continue after handing control back.
 
 The Compose setup uses the crew's existing HTTPS Webapp for this feature.
+If a reverse proxy publishes the Webapp under a different HTTPS address,
+set `HOBCREW_HANDOFF_PUBLIC_ORIGIN` in `instance/.env` to the address users
+open. The proxy must preserve the Webapp's existing Origin checks for
+requests from that address.
 The viewer shows the bot's desktop, including its local Chromium. Profiles
 that explicitly set `browser.headed: false` or `bot_desktop.auto_start: false`
 can keep those settings. For handoff, enable the headed local browser and

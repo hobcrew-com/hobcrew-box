@@ -13,7 +13,8 @@ SCHEMA = {
         "in the local browser with browser_exec. The tool shows the authenticated takeover link and "
         "waits in a live Hobcrew chat. If it returns a link without waiting, show the exact link in your "
         "reply and pause. Never ask for credentials in chat. Only continue after completed or the user "
-        "returns and you verify the page. When still_waiting, call again with the same reason."
+        "returns and you verify the page. After completed, inspect the existing browser and continue the task. "
+        "For still_waiting, wait on the same request. A new handoff requires a new user turn."
     ),
     "parameters": {
         "type": "object",
@@ -82,12 +83,19 @@ def _recover_expired_lease(home):
         lease.release(name, profile_key=str(home), epoch=held.epoch)
 
 
-def handle(args, *, session_id=None, conversation_id=None, task_id=None, **_kwargs):
+def handle(args, *, session_id=None, conversation_id=None, task_id=None, turn_id=None, **_kwargs):
     from hermes_constants import get_hermes_home
+    from tools.approval_context import _approval_turn_id
     from tools import interrupt
 
     def reply(status, **extra):
         return json.dumps({"status": status, **extra}, ensure_ascii=False)
+
+    def settled(status):
+        if status == "completed":
+            return reply("completed", message="The user has returned control. Inspect the same browser and continue "
+                         "the task without requesting another handoff in this turn.")
+        return reply(status)
 
     reason = args.get("reason") if isinstance(args, dict) else None
     origin = state.origin()
@@ -102,13 +110,16 @@ def handle(args, *, session_id=None, conversation_id=None, task_id=None, **_kwar
     key = conversation_id or session_id or task_id
     if not isinstance(key, str) or not key:
         return reply("unavailable", message="There is no conversation to attach the request to.")
-    entry = state.create(home, key, reason.strip())
+    # Hermes 0.23.5 binds the turn ID in the dispatch context for plugin tools.
+    entry = state.create(home, key, reason.strip(), turn_id=turn_id or _approval_turn_id.get())
     if not entry:
         return reply("busy", message="This bot already has a handoff for another conversation.")
     ident = entry["id"]
-    url = f"{origin}/browser-handoff/{ident}"
+    if entry["status"] not in state.ACTIVE_STATES:
+        return settled(entry["status"])
+    url = f"{state.public_origin()}/browser-handoff/{ident}"
     # The URL is just a request locator. It carries neither sign-in nor stream credentials.
-    if entry["status"] == "pending" and not _announce(
+    if entry.get("notify") and not _announce(
             (conversation_id, session_id, task_id), url):
         return reply("requested", url=url, message="Show the exact link in your reply and pause until the user returns.")
     # Leave margin for Hermes' tool deadline. This also lets the model return
@@ -120,10 +131,8 @@ def handle(args, *, session_id=None, conversation_id=None, task_id=None, **_kwar
             return reply("cancelled")
         current = state.lookup(ident)
         if not current or current["status"] not in state.ACTIVE_STATES:
-            if current and current["status"] == "completed":
-                return reply("completed", message="The viewer is disconnected. Inspect the current page before continuing.")
-            return reply(current["status"] if current else "expired")
+            return settled(current["status"] if current else "expired")
         time.sleep(0.25)
     if time.time() >= entry["expires"]:
         return reply("expired")
-    return reply("still_waiting", url=url, message="Keep waiting with the same reason or show the link to the user.")
+    return reply("still_waiting", message="The existing handoff is still open. Wait for the user to return control.")

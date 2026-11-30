@@ -36,24 +36,77 @@ _viewers: dict[str, tuple[asyncio.Event, asyncio.Event]] = {}
 
 TEXT = {
     "cs": {
-        "title": "Přihlášení v prohlížeči bota", "intro": "Po přihlášení předáte ovládání zpět botovi.",
-        "open": "Převzít prohlížeč", "back": "Předat ovládání botovi",
-        "closing": "Ukončuji přístup…", "closed": "Přístup skončil. Tuto kartu můžete zavřít.",
-        "connecting": "Připojuji prohlížeč…", "connected": "Prohlížeč ovládáte vy.",
-        "failed": "Přístup se nepodařilo otevřít. Požádejte bota o nový odkaz.",
-        "expired": "Odkaz vypršel nebo už byl použit. Požádejte bota o nový odkaz.",
-        "paste": "Vložit text do prohlížeče",
+        "title": "Prohlížeč bota", "intro": "Až budete hotovi, vraťte ovládání botovi, aby mohl pokračovat.",
+        "reason": "Pokyn od bota",
+        "open": "Převzít prohlížeč", "back": "Vrátit ovládání",
+        "closing": "Předáváme ovládání…", "closed": "Ovládání má zpět bot. Tuto kartu můžete zavřít.",
+        "connecting": "Připojujeme prohlížeč…", "connected": "Prohlížeč ovládáte vy",
+        "unavailable": "Prohlížeč se nepodařilo připojit. Požádejte bota v chatu o nový odkaz.",
+        "failed": "Spojení s prohlížečem skončilo. Požádejte bota v chatu o nový odkaz.",
+        "return_failed": "Předání se nepodařilo potvrdit. V chatu ověřte, zda bot může pokračovat.",
+        "expired_title": "Odkaz už není aktivní",
+        "expired": "Odkaz vypršel nebo byl použit. Požádejte bota v chatu o nový.",
+        "paste": "Vložit text", "pasted": "Text vložen. Prohlížeč ovládáte vy.",
+        "paste_failed": "Schránku se nepodařilo otevřít. Text můžete napsat přímo do prohlížeče.",
+        "expand": "Celá obrazovka", "collapse": "Zmenšit zobrazení",
     },
     "en": {
-        "title": "Sign in to the bot’s browser", "intro": "Hand control back to the bot when you’re done.",
-        "open": "Take over browser", "back": "Hand control back",
-        "closing": "Ending access…", "closed": "Access ended. You can close this tab.",
-        "connecting": "Connecting to the browser…", "connected": "You control the browser.",
-        "failed": "Could not open the browser. Ask the bot for a new link.",
-        "expired": "This link expired or has already been used. Ask the bot for a new link.",
-        "paste": "Paste into browser",
+        "title": "Bot’s browser", "intro": "When you’re done, return control so the bot can continue.",
+        "reason": "The bot’s request",
+        "open": "Take over browser", "back": "Return control",
+        "closing": "Returning control…", "closed": "The bot has control again. You can close this tab.",
+        "connecting": "Connecting to the browser…", "connected": "You control the browser",
+        "unavailable": "Couldn’t connect to the browser. Ask the bot in chat for a new link.",
+        "failed": "The browser connection ended. Ask the bot in chat for a new link.",
+        "return_failed": "Couldn’t confirm the handoff. Check in chat whether the bot can continue.",
+        "expired_title": "This link is no longer active",
+        "expired": "The link expired or was already used. Ask the bot in chat for a new one.",
+        "paste": "Paste text", "pasted": "Text pasted. You control the browser.",
+        "paste_failed": "Couldn’t read the clipboard. You can type directly into the browser.",
+        "expand": "Full screen", "collapse": "Exit full screen",
     },
 }
+
+# Regular glyphs from @phosphor-icons/react 2.1.10, embedded for the standalone viewer.
+# MIT License
+#
+# Copyright (c) 2020 Phosphor Icons
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+ICONS = {
+    "open": "M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40Zm0,16V88H40V56Zm0,144H40V104H216v96Z",
+    "back": "M232,200a8,8,0,0,1-16,0,88.1,88.1,0,0,0-88-88H51.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48A8,8,0,0,1,85.66,61.66L51.31,96H128A104.11,104.11,0,0,1,232,200Z",
+    "paste": "M168,152a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,152Zm-8-40H96a8,8,0,0,0,0,16h64a8,8,0,0,0,0-16Zm56-64V216a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V48A16,16,0,0,1,56,32H92.26a47.92,47.92,0,0,1,71.48,0H200A16,16,0,0,1,216,48ZM96,64h64a32,32,0,0,0-64,0ZM200,48H173.25A47.93,47.93,0,0,1,176,64v8a8,8,0,0,1-8,8H88a8,8,0,0,1-8-8V64a47.93,47.93,0,0,1,2.75-16H56V216H200Z",
+    "expand": "M216,48V88a8,8,0,0,1-16,0V56H168a8,8,0,0,1,0-16h40A8,8,0,0,1,216,48ZM88,200H56V168a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H88a8,8,0,0,0,0-16Zm120-40a8,8,0,0,0-8,8v32H168a8,8,0,0,0,0,16h40a8,8,0,0,0,8-8V168A8,8,0,0,0,208,160ZM88,40H48a8,8,0,0,0-8,8V88a8,8,0,0,0,16,0V56H88a8,8,0,0,0,0-16Z",
+    "collapse": "M152,96V48a8,8,0,0,1,16,0V88h40a8,8,0,0,1,0,16H160A8,8,0,0,1,152,96ZM96,152H48a8,8,0,0,0,0,16H88v40a8,8,0,0,0,16,0V160A8,8,0,0,0,96,152Zm112,0H160a8,8,0,0,0-8,8v48a8,8,0,0,0,16,0V168h40a8,8,0,0,0,0-16ZM96,40a8,8,0,0,0-8,8V88H48a8,8,0,0,0,0,16H96a8,8,0,0,0,8-8V48A8,8,0,0,0,96,40Z",
+}
+
+
+def _icon(action):
+    return (
+        '<svg aria-hidden="true" focusable="false" viewBox="0 0 256 256" fill="currentColor">'
+        f'<path d="{ICONS[action]}"/></svg>'
+    )
+
+
+def _button_label(text, action):
+    return f'{_icon(action)}<span>{text[action]}</span>'
 
 
 def _enabled(app):
@@ -96,26 +149,50 @@ def page(request: Request, ident: str):
     active = entry and entry["status"] == "pending" and entry["expires"] > time.time()
     lang = "cs" if request.headers.get("accept-language", "").split(",")[0].lower().startswith("cs") else "en"
     text = TEXT[lang]
-    if not active:
-        body = f'<p role="status">{text["expired"]}</p>'
+    heading = text["title"] if active else text["expired_title"]
+    if active:
+        body = f"""
+        <section id="entry" aria-labelledby="heading">
+          <div class="entry-icon">{_icon("open")}</div>
+          <h1 id="heading">{heading}</h1>
+          <div class="request">
+            <p class="request-label">{text["reason"]}</p>
+            <p class="request-text">{escape(entry["reason"])}</p>
+          </div>
+          <button type="button" id="open" class="primary" disabled>{_button_label(text, "open")}</button>
+          <p class="intro">{text["intro"]}</p>
+        </section>
+        <div id="viewer" hidden>
+          <div class="toolbar">
+            <p id="status" role="status" aria-live="polite" tabindex="-1" hidden></p>
+            <div class="actions" hidden>
+              <button type="button" id="paste" hidden>{_button_label(text, "paste")}</button>
+              <button type="button" id="fullscreen" aria-controls="screen">
+                <span id="expand" class="button-label">{_button_label(text, "expand")}</span>
+                <span id="collapse" class="button-label" hidden>{_button_label(text, "collapse")}</span>
+              </button>
+              <button type="button" id="back" class="primary">{_button_label(text, "back")}</button>
+            </div>
+          </div>
+          <div id="screen" aria-label="{text["title"]}" hidden></div>
+        </div>
+        """
     else:
         body = f"""
-        <p>{escape(entry["reason"])}</p><p>{text["intro"]}</p>
-        <div class="actions">
-          <button type="button" id="open" disabled>{text["open"]}</button>
-          <button type="button" id="back" hidden>{text["back"]}</button>
-          <button type="button" id="paste" hidden>{text["paste"]}</button>
-        </div>
-        <p id="status" role="status" aria-live="polite"></p>
-        <div id="screen" aria-label="{text["title"]}" hidden></div>"""
+        <section id="entry" aria-labelledby="heading">
+          <div class="entry-icon">{_icon("open")}</div>
+          <h1 id="heading">{heading}</h1>
+          <p class="intro">{text["expired"]}</p>
+        </section>"""
     attributes = " ".join(f'data-{key}="{escape(text[key], quote=True)}"'
-                          for key in ("closing", "closed", "connecting", "connected", "failed"))
+                          for key in ("closing", "closed", "connecting", "connected", "unavailable",
+                                      "failed", "return_failed", "pasted", "paste_failed"))
     script = f'<script type="module" src="{PUBLIC}/assets/viewer.js"></script>' if active else ""
     return HTMLResponse(f"""<!doctype html>
 <html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>{text["title"]} · Hobcrew</title><link rel="stylesheet" href="{PUBLIC}/assets/viewer.css">
+<title>{heading} | HobCrew</title><link rel="stylesheet" href="{PUBLIC}/assets/viewer.css">
 {script}</head>
-<body><main {attributes}><h1>{text["title"]}</h1>{body}</main></body></html>""",
+<body><main {attributes}><header class="brand">HobCrew</header>{body}</main></body></html>""",
                         status_code=200 if active else 410, headers=HEADERS)
 
 
