@@ -18,7 +18,16 @@ TICKET_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
 def origin():
-    value = os.getenv("HOBCREW_HANDOFF_ORIGIN", "")
+    return _https_origin(os.getenv("HOBCREW_HANDOFF_ORIGIN", ""))
+
+
+def public_origin():
+    # Behind a reverse proxy, the URL sent to the user can differ from
+    # the origin the Webapp checks on incoming requests.
+    return _https_origin(os.getenv("HOBCREW_HANDOFF_PUBLIC_ORIGIN", "")) or origin()
+
+
+def _https_origin(value):
     try:
         url = urlsplit(value)
         if (url.scheme == "https" and url.hostname and not url.username and not url.password
@@ -50,6 +59,7 @@ def transaction():
     db = sqlite3.connect(directory / "requests.sqlite3", timeout=3, isolation_level=None)
     try:
         db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys = ON")
         db.execute("""CREATE TABLE IF NOT EXISTS requests (
             id TEXT PRIMARY KEY, home TEXT NOT NULL, conversation TEXT NOT NULL,
             reason TEXT NOT NULL, expires REAL NOT NULL,
@@ -57,6 +67,11 @@ def transaction():
         )""")
         db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS active_profile ON requests(home)
             WHERE status IN ('pending', 'claimed', 'live', 'finishing')""")
+        db.execute("""CREATE TABLE IF NOT EXISTS request_turns (
+            home TEXT NOT NULL, conversation TEXT NOT NULL, turn_id TEXT NOT NULL,
+            request_id TEXT NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+            PRIMARY KEY (home, conversation, turn_id)
+        )""")
         db.execute("BEGIN IMMEDIATE")
         yield db
         db.commit()
@@ -67,8 +82,9 @@ def transaction():
         db.close()
 
 
-def create(home, conversation, reason):
+def create(home, conversation, reason, *, turn_id=None):
     now = time.time()
+    home = str(home)
     with transaction() as db:
         db.execute("DELETE FROM requests WHERE expires < ?", (now - LINK_TTL,))
         # The streaming handler releases its lease on expiration. A previous gateway
@@ -77,14 +93,31 @@ def create(home, conversation, reason):
             AND status IN ('pending', 'claimed', 'live', 'finishing')""", (now,))
         db.execute("""UPDATE requests SET status = 'expired', secret_hash = NULL
             WHERE status = 'claimed' AND connect_by <= ?""", (now,))
+        if turn_id:
+            prior = db.execute("""SELECT requests.* FROM request_turns
+                JOIN requests ON requests.id = request_turns.request_id
+                WHERE request_turns.home = ? AND request_turns.conversation = ? AND request_turns.turn_id = ?""",
+                               (home, conversation, turn_id)).fetchone()
+            if prior:
+                return dict(prior)
         request = db.execute("""SELECT * FROM requests WHERE home = ?
-            AND status IN ('pending', 'claimed', 'live', 'finishing')""", (str(home),)).fetchone()
+            AND status IN ('pending', 'claimed', 'live', 'finishing')""", (home,)).fetchone()
         if request:
-            return dict(request) if request["conversation"] == conversation else None
-        ident = secrets.token_hex(16)
-        db.execute("INSERT INTO requests VALUES (?, ?, ?, ?, ?, 'pending', NULL, NULL, NULL)",
-                   (ident, str(home), conversation, reason, now + LINK_TTL))
-        return {"id": ident, "status": "pending", "expires": now + LINK_TTL}
+            if request["conversation"] != conversation:
+                return None
+            entry = dict(request)
+        else:
+            ident = secrets.token_hex(16)
+            db.execute("INSERT INTO requests VALUES (?, ?, ?, ?, ?, 'pending', NULL, NULL, NULL)",
+                       (ident, home, conversation, reason, now + LINK_TTL))
+            entry = {"id": ident, "status": "pending", "expires": now + LINK_TTL, "notify": True}
+        if turn_id:
+            db.execute("INSERT INTO request_turns VALUES (?, ?, ?, ?)", (home, conversation, turn_id, entry["id"]))
+            # A new user turn can see an outstanding link again. Repeated tool
+            # calls within either turn get the existing row without a notification.
+            if entry["status"] == "pending":
+                entry["notify"] = True
+        return entry
 
 
 def lookup(ident):

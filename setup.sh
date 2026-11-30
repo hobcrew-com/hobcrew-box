@@ -35,6 +35,7 @@
 #   SETUP_AUTO_DEPLOY=yes|no
 #   SETUP_HOST_UPDATES=yes|no           update the system by itself at night (HOST_AUTO_UPDATES)
 #   SETUP_TRUSTED_PROXIES=203.0.113.7   a proxy in front of the Webapp (HERMES_TRUSTED_PROXIES)
+#   SETUP_HANDOFF_PUBLIC_ORIGIN=https://crew.example.org   address used in handoff links
 #   SETUP_TLS_CERT=<PEM> SETUP_TLS_KEY=<PEM> [SETUP_TLS_CA=<PEM>]
 #                                       a certificate of your own instead of Let's Encrypt's
 
@@ -205,6 +206,9 @@ if [ -n "${SETUP_DATA_DIR:-}" ] && [ -z "$(env_get HERMES_DATA_DIR)" ]; then
 fi
 if [ -n "${SETUP_TRUSTED_PROXIES:-}" ] && [ -z "$(env_get HERMES_TRUSTED_PROXIES)" ]; then
   env_set HERMES_TRUSTED_PROXIES "$SETUP_TRUSTED_PROXIES"
+fi
+if [ -n "${SETUP_HANDOFF_PUBLIC_ORIGIN:-}" ] && [ -z "$(env_get HOBCREW_HANDOFF_PUBLIC_ORIGIN)" ]; then
+  env_set HOBCREW_HANDOFF_PUBLIC_ORIGIN "$SETUP_HANDOFF_PUBLIC_ORIGIN"
 fi
 # A certificate of your own: Caddy serves it and asks Let's Encrypt for none,
 # e.g. when only a proxy that checks it against its own authority reaches the

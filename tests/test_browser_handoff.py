@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import json
 import os
 from pathlib import Path
 import socketserver
@@ -34,6 +35,7 @@ class HandoffCase(unittest.TestCase):
         self.home = Path(self.directory.name)
         env = patch.dict(os.environ, {"HOBCREW_HANDOFF_HOME": str(self.home),
                                      "HOBCREW_HANDOFF_ORIGIN": ORIGIN,
+                                     "HOBCREW_HANDOFF_PUBLIC_ORIGIN": "",
                                      "HERMES_HOME": str(self.home)})
         env.start()
         self.addCleanup(env.stop)
@@ -79,8 +81,11 @@ class StateTests(HandoffCase):
             self.assertIsNone(state.claim(ident, "owner"))
 
     def test_tool_publishes_only_to_the_current_chat_and_waits(self):
+        public = "https://crew.apps.example.test"
+
         def announce(ids, url):
             self.assertEqual(ids, ("conversation", "session", None))
+            self.assertTrue(url.startswith(f"{public}/browser-handoff/"))
             ident = url.rsplit("/", 1)[1]
             secret = state.claim(ident, "owner")
             state.connect(ident, "owner", secret)
@@ -88,11 +93,58 @@ class StateTests(HandoffCase):
             state.finish(ident)
             return True
 
-        with (patch("hermes_constants.get_hermes_home", return_value=self.home),
+        with (patch.dict(os.environ, {"HOBCREW_HANDOFF_PUBLIC_ORIGIN": public}),
+              patch("hermes_constants.get_hermes_home", return_value=self.home),
               patch.object(tool, "browser_is_ready", return_value=True),
               patch.object(tool, "_announce", side_effect=announce)):
             result = tool.handle({"reason": "Sign in"}, conversation_id="conversation", session_id="session")
         self.assertIn('"completed"', result)
+
+    def test_public_origin_does_not_change_request_origin(self):
+        self.assertEqual(state.public_origin(), ORIGIN)
+        with patch.dict(os.environ, {"HOBCREW_HANDOFF_PUBLIC_ORIGIN": "https://public.example.test/"}):
+            self.assertEqual(state.public_origin(), "https://public.example.test")
+            self.assertEqual(state.origin(), ORIGIN)
+        with patch.dict(os.environ, {"HOBCREW_HANDOFF_PUBLIC_ORIGIN": "https://bad.example.test/path"}):
+            self.assertEqual(state.public_origin(), ORIGIN)
+
+    def test_repeated_tool_calls_return_completion_without_a_new_link(self):
+        from tools.approval_context import reset_current_observability_context, set_current_observability_context
+
+        def complete(ids, url):
+            ident = url.rsplit("/", 1)[1]
+            secret = state.claim(ident, "owner")
+            self.assertTrue(state.connect(ident, "owner", secret))
+            self.assertTrue(state.hand_back(ident, "owner", secret))
+            state.finish(ident)
+            return True
+
+        with (patch("hermes_constants.get_hermes_home", return_value=self.home),
+              patch.object(tool, "browser_is_ready", return_value=True),
+              patch.object(tool, "_announce", side_effect=complete) as announce):
+            for turn, expected_announcements in (("first", 1), ("second", 2)):
+                tokens = set_current_observability_context(turn_id=turn)
+                try:
+                    for reason in ("Sign in", "Try to verify sign-in"):
+                        result = json.loads(tool.handle({"reason": reason}, conversation_id="conversation"))
+                        self.assertEqual(result["status"], "completed")
+                        self.assertNotIn("url", result)
+                    self.assertEqual(announce.call_count, expected_announcements)
+                finally:
+                    reset_current_observability_context(tokens)
+        self.assertNotEqual(announce.call_args_list[0].args[1], announce.call_args_list[1].args[1])
+
+    def test_waiting_on_pending_link_does_not_announce_it_twice(self):
+        with (patch("hermes_constants.get_hermes_home", return_value=self.home),
+              patch.object(tool, "browser_is_ready", return_value=True),
+              patch.object(tool, "_announce", return_value=True) as announce,
+              patch.object(tool.time, "sleep", side_effect=lambda _: None),
+              patch.object(tool.time, "time", side_effect=[100, 100, 160, 160, 160, 160, 220, 220])):
+            for _ in range(2):
+                result = json.loads(tool.handle({"reason": "Sign in"}, conversation_id="conversation", turn_id="turn"))
+                self.assertEqual(result["status"], "still_waiting")
+                self.assertNotIn("url", result)
+        announce.assert_called_once()
 
 
 class WebTests(HandoffCase):
@@ -143,10 +195,17 @@ class WebTests(HandoffCase):
         page = self.client.get(url, headers={**self.headers, "accept-language": "cs"})
         self.assertEqual(page.status_code, 200)
         self.assertIn("Převzít prohlížeč", page.text)
+        self.assertIn('id="fullscreen" aria-controls="screen"', page.text)
+        self.assertIn('id="viewer" hidden', page.text)
+        self.assertIn("Celá obrazovka", page.text)
+        self.assertIn("Zmenšit zobrazení", page.text)
+        self.assertIn('<svg aria-hidden="true" focusable="false"', page.text)
+        self.assertIn("Exit full screen", self.client.get(url, headers=self.headers).text)
         self.assertIn("&lt;script&gt;", page.text)
         self.assertIn("frame-ancestors 'none'", page.headers["content-security-policy"])
         self.assertEqual(page.headers["cache-control"], "no-store")
         self.assertEqual(self.client.get("/browser-handoff/assets/viewer.js", headers=self.headers).status_code, 200)
+        self.assertEqual(self.client.get("/browser-handoff/assets/viewer.css", headers=self.headers).status_code, 200)
         self.assertEqual(self.client.post(f"/api/browser-handoff/{ident}/claim").status_code, 401)
         self.assertEqual(self.client.post(f"/api/browser-handoff/{ident}/claim",
                                          headers={**self.headers, "origin": "https://other.example.test"}).status_code, 403)
@@ -173,7 +232,10 @@ class WebTests(HandoffCase):
             self.assertEqual(complete.json(), {"status": "completed"})
             self.assertEqual(socket.receive()["type"], "websocket.close")
         self.assertFalse(lease.human_holds(str(self.home)))
-        self.assertEqual(self.client.get(f"/browser-handoff/{ident}", headers=self.headers).status_code, 410)
+        expired = self.client.get(f"/browser-handoff/{ident}", headers=self.headers)
+        self.assertEqual(expired.status_code, 410)
+        self.assertIn("This link is no longer active", expired.text)
+        self.assertNotIn('id="viewer"', expired.text)
         self.assertEqual(self.client.post(api + "/claim", headers=self.headers).status_code, 410)
         with self.assertRaises(WebSocketDisconnect):
             with self.client.websocket_connect(api + "/stream", headers=self.headers, subprotocols=protocols):
