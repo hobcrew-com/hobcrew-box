@@ -14,7 +14,7 @@ Every /api/ call except /api/health needs the token get.sh printed:
     GET  /api/health           {"ok": true}; no token
     GET  /api/state?log_from=N the phase, the steps, what is still needed, the log from line N
     POST /api/start            begin; the body may carry answers already
-    POST /api/answers          {"domain": ..., "user": ..., "password": ...}, any subset
+    POST /api/answers          {"domain": ..., "user": ..., "password": ..., "metrics_url": ..., "metrics_key": ...}
     GET  /api/domain?name=...  where a host name points, and whether that is this server
     POST /api/retry            run a failed step again
     GET  /api/pair             the mobile app's QR code, as rows of 0 and 1
@@ -101,7 +101,7 @@ class Installer:
             {"id": step, "title": title, "status": "pending", "started": None, "finished": None, "substeps": []}
             for step, title in STEPS
         ]
-        self.answers = {"domain": "", "user": "", "password": ""}
+        self.answers = {"domain": "", "user": "", "password": "", "metrics_url": "", "metrics_key": ""}
         self.needs = []
         self.missing = []
         self.info = {}
@@ -149,7 +149,7 @@ class Installer:
         if not isinstance(body, dict):
             raise BadRequest("a JSON object is expected")
         new = {}
-        for key in ("domain", "user", "password"):
+        for key in ("domain", "user", "password", "metrics_url", "metrics_key"):
             if key in body and body[key] not in (None, ""):
                 if not isinstance(body[key], str):
                     raise BadRequest(f"{key} has to be a string")
@@ -165,6 +165,17 @@ class Installer:
                 raise BadRequest("password: at least 12 characters")
             if "\n" in new["password"] or "\r" in new["password"] or "\0" in new["password"]:
                 raise BadRequest("password: one line only")
+        if "metrics_url" in new or "metrics_key" in new:
+            url, key = new.get("metrics_url", ""), new.get("metrics_key", "")
+            try:
+                address = urlsplit(url)
+                valid = (address.scheme == "https" and address.hostname and address.port != 0
+                         and address.username is None and not address.fragment
+                         and len(url) <= 2048 and not any(character.isspace() for character in url))
+            except ValueError:
+                valid = False
+            if not valid or not re.fullmatch(r"[!-~]{1,1024}", key):
+                raise BadRequest("Enter a valid HTTPS address and key to enable server reports.")
         with self.cond:
             setup = self.steps[-1]
             if new and setup["status"] in ("running", "done"):
@@ -238,6 +249,9 @@ class Installer:
                 if self.answers["user"] and self.answers["password"]:
                     env["SETUP_WEBAPP_USER"] = self.answers["user"]
                     env["SETUP_WEBAPP_PASSWORD"] = self.answers["password"]
+                if self.answers["metrics_url"] and self.answers["metrics_key"]:
+                    env["SETUP_METRICS_URL"] = self.answers["metrics_url"]
+                    env["SETUP_METRICS_KEY"] = self.answers["metrics_key"]
         process = subprocess.Popen(
             ["bash", self.steps_script, step["id"]],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -257,6 +271,8 @@ class Installer:
                 if sub["status"] == "running":
                     sub.update(status="done" if status == 0 else "failed", finished=time.time())
             step.update(status="done" if status == 0 else "failed", finished=time.time())
+            if status == 0 and step["id"] == "setup":
+                self.answers["metrics_key"] = ""
         return status == 0
 
     def _event(self, step, text):

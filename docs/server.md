@@ -142,9 +142,10 @@ external check of the public address covers that (UptimeRobot and the like).
 
 ### Optional HTTPS metrics
 
-A fresh installation keeps metrics local unless you supply both
-`SETUP_METRICS_URL` (an HTTPS endpoint) and `SETUP_METRICS_KEY` (its bearer key).
-Pass them to the installer or to `./install.sh --no-build`. The latter
+Reporting starts when you enter both the collector's HTTPS address and key
+under **Server reports** in the browser installer. For terminal installations,
+pass `SETUP_METRICS_URL` and `SETUP_METRICS_KEY` to `get.sh --terminal`
+or to `./install.sh --no-build`. The latter
 configures the timer without restarting the web stack. The installer stores
 the key in the root-only file `/etc/hobcrew/metrics.json`.
 

@@ -185,9 +185,9 @@ WEB_UNIT=hobcrew-box-installer
 # differ from the ones this script was released with are refused.
 # installer-sums: begin (written by installer/sums.sh)
 WEB_SUMS="
-b578897c18c8bdca453971884a82e5038dba4fc10130cf49571f0146b88b0210  server.py
+f33d99759a9d0ec28ccc1d0a4185ff44d302342c3b836b15dd710dc6a535c35e  server.py
 22771746c1f76414322be1dded6f38c7cd3d2bad631776e3e2d5d8073447baa1  steps.sh
-b4713566d134778508ff4aee333720f048a0561ca29cad10e7190f481fc70919  index.html
+a899332466ce6d7e3e452468fc335ededaf4768c44934ff228a72bfdc0fda13f  index.html
 "
 # installer-sums: end
 
