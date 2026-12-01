@@ -174,6 +174,14 @@ class WebTests(HandoffCase):
         self.headers = {"origin": ORIGIN, "x-test-user": "owner"}
 
     def start_rfb(self):
+        manual = self.enterContext(patch.object(routes, "ManualBrowser")).return_value
+
+        def verify_private_lease():
+            self.assertTrue(lease.human_holds(str(self.home)))
+
+        manual.start.side_effect = verify_private_lease
+        manual.close.side_effect = verify_private_lease
+
         class Screen(socketserver.BaseRequestHandler):
             def handle(self):
                 self.request.sendall(b"RFB 003.008\n")
@@ -187,6 +195,7 @@ class WebTests(HandoffCase):
         threading.Thread(target=screen.serve_forever, daemon=True).start()
         self.addCleanup(screen.server_close)
         self.addCleanup(screen.shutdown)
+        return manual
 
     def test_authentication_and_html(self):
         ident = self.create('<script>alert("no")</script>')
@@ -211,7 +220,7 @@ class WebTests(HandoffCase):
                                          headers={**self.headers, "origin": "https://other.example.test"}).status_code, 403)
 
     def test_hand_back_closes_socket_before_returning_control_and_revokes_link(self):
-        self.start_rfb()
+        manual = self.start_rfb()
         ident = self.create()
         api = f"/api/browser-handoff/{ident}"
         ticket = self.client.post(api + "/claim", headers=self.headers).json()["ticket"]
@@ -222,6 +231,7 @@ class WebTests(HandoffCase):
                 self.fail("another account opened the stream")
         with self.client.websocket_connect(api + "/stream", headers=self.headers, subprotocols=protocols) as socket:
             self.assertEqual(socket.receive_bytes(), b"RFB 003.008\n")
+            manual.start.assert_called_once_with()
             self.assertTrue(lease.human_holds(str(self.home)))
             with self.client.websocket_connect("/test-native-observer") as observer:
                 self.assertEqual(observer.receive(), {"type": "websocket.close", "code": 4403,
@@ -230,6 +240,7 @@ class WebTests(HandoffCase):
             complete = self.client.post(api + "/complete",
                                         headers={**self.headers, "X-Hobcrew-Handoff": ticket})
             self.assertEqual(complete.json(), {"status": "completed"})
+            manual.close.assert_called_once_with()
             self.assertEqual(socket.receive()["type"], "websocket.close")
         self.assertFalse(lease.human_holds(str(self.home)))
         expired = self.client.get(f"/browser-handoff/{ident}", headers=self.headers)
@@ -240,6 +251,21 @@ class WebTests(HandoffCase):
         with self.assertRaises(WebSocketDisconnect):
             with self.client.websocket_connect(api + "/stream", headers=self.headers, subprotocols=protocols):
                 self.fail("old ticket reopened the stream")
+
+    def test_failed_browser_restore_is_not_reported_as_completed(self):
+        manual = self.start_rfb()
+        manual.close.side_effect = RuntimeError("browser failed")
+        ident = self.create()
+        api = f"/api/browser-handoff/{ident}"
+        ticket = self.client.post(api + "/claim", headers=self.headers).json()["ticket"]
+        with self.client.websocket_connect(api + "/stream", headers=self.headers,
+                                           subprotocols=["binary", f"hobcrew.{ticket}"]) as socket:
+            socket.receive_bytes()
+            response = self.client.post(api + "/complete",
+                                        headers={**self.headers, "X-Hobcrew-Handoff": ticket})
+            self.assertEqual(response.status_code, 409)
+        self.assertEqual(state.lookup(ident)["status"], "cancelled")
+        self.assertFalse(lease.human_holds(str(self.home)))
 
     def test_expiry_closes_the_live_viewer(self):
         self.start_rfb()
