@@ -140,6 +140,25 @@ To be told somewhere else, add `instance/notify.sh` (see
 on this server: when the whole server is down, nothing arrives; only an
 external check of the public address covers that (UptimeRobot and the like).
 
+### Optional HTTPS metrics
+
+A fresh installation keeps metrics local unless you supply both
+`SETUP_METRICS_URL` (an HTTPS endpoint) and `SETUP_METRICS_KEY` (its bearer key).
+Pass them to the installer or to `./install.sh --no-build`. The latter
+configures the timer without restarting the web stack. The installer stores
+the key in the root-only file `/etc/hobcrew/metrics.json`.
+
+Each POST uses `Authorization: Bearer <key>` and the JSON body
+`{"measurement": {...}}`. The measurement contains UTC `measuredAt`,
+`cpuPercent` (or null until a full interval is available), and `ram`,
+`systemDisk`, and `dataDisk`. Each capacity has `totalBytes` and
+`availableBytes`. A separate data filesystem is reported when present.
+The timer runs every five minutes.
+
+To stop reporting, disable the timer with
+`systemctl disable --now hobcrew-metrics.timer` and remove the metrics
+configuration file. The local health check continues to run.
+
 ## Updates of the system
 
 `update.sh` updates HobCrew Box and Hermes. The system under the containers
