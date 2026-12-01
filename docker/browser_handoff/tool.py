@@ -9,7 +9,8 @@ from . import state
 SCHEMA = {
     "name": "hobcrew_browser_handoff",
     "description": (
-        "Request manual sign-in or 2FA in the current bot's Chromium. First open the exact login page "
+        "Request manual sign-in or 2FA in the current bot's Chromium. The browser restarts in manual mode "
+        "during the handoff and returns to automation with the same profile when the user finishes. First open the exact login page "
         "in the local browser with browser_exec. The tool shows the authenticated takeover link and "
         "waits in a live Hobcrew chat. If it returns a link without waiting, show the exact link in your "
         "reply and pause. Never ask for credentials in chat. Only continue after completed or the user "
