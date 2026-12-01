@@ -81,8 +81,8 @@ jobs:
           # Exercise the installed handoff code and its bundled viewer.
           docker run --rm --network none --user hermes --workdir /opt/hermes \
             --mount "type=bind,source=$PWD/tests,target=/test,readonly" \
-            -e PYTHONPATH=/opt/hermes --entrypoint /opt/hermes/.venv/bin/python \
-            "$IMAGE:$VERSION" -m unittest discover -s /test -p test_browser_handoff.py -v
+            -e PYTHONPATH=/opt/hermes -e HOBCREW_TEST_BROWSER=1 --entrypoint /opt/hermes/.venv/bin/python \
+            "$IMAGE:$VERSION" -m unittest discover -s /test -p 'test_*browser*.py' -v
 
           # What an installation gets out of it.
           out="$(mktemp -d)"

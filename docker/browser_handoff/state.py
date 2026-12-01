@@ -161,11 +161,12 @@ def hand_back(ident, principal, secret):
             (ident, principal, digest(secret), time.time())).rowcount)
 
 
-def finish(ident):
+def finish(ident, *, success=True):
     with transaction() as db:
         db.execute("""UPDATE requests SET status = CASE status
-                WHEN 'finishing' THEN 'completed' ELSE 'cancelled' END, secret_hash = NULL
-            WHERE id = ? AND status IN ('live', 'finishing')""", (ident,))
+                WHEN 'finishing' THEN ? ELSE 'cancelled' END, secret_hash = NULL
+            WHERE id = ? AND status IN ('live', 'finishing')""",
+                   ("completed" if success else "cancelled", ident))
 
 
 def cancel(ident, conversation):
