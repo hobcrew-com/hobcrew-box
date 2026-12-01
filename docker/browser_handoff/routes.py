@@ -6,6 +6,7 @@ from html import escape
 import json
 import logging
 from pathlib import Path
+import subprocess
 import time
 
 from anyio import CancelScope
@@ -14,6 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import state
+from .manual_browser import CLOSE_TIMEOUT, START_TIMEOUT, ManualBrowser
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -36,7 +38,7 @@ _viewers: dict[str, tuple[asyncio.Event, asyncio.Event]] = {}
 
 TEXT = {
     "cs": {
-        "title": "Prohlížeč bota", "intro": "Až budete hotovi, vraťte ovládání botovi, aby mohl pokračovat.",
+        "title": "Prohlížeč bota", "intro": "Prohlížeč se znovu otevře pro ruční přihlášení. Až budete hotovi, vraťte ovládání botovi.",
         "reason": "Pokyn od bota",
         "open": "Převzít prohlížeč", "back": "Vrátit ovládání",
         "closing": "Předáváme ovládání…", "closed": "Ovládání má zpět bot. Tuto kartu můžete zavřít.",
@@ -51,7 +53,7 @@ TEXT = {
         "expand": "Celá obrazovka", "collapse": "Zmenšit zobrazení",
     },
     "en": {
-        "title": "Bot’s browser", "intro": "When you’re done, return control so the bot can continue.",
+        "title": "Bot’s browser", "intro": "The browser will reopen for manual sign-in. When you’re done, return control to the bot.",
         "reason": "The bot’s request",
         "open": "Take over browser", "back": "Return control",
         "closing": "Returning control…", "closed": "The bot has control again. You can close this tab.",
@@ -215,7 +217,7 @@ async def complete(request: Request, ident: str):
     stop, closed = viewer
     stop.set()
     try:
-        await asyncio.wait_for(closed.wait(), 5)
+        await asyncio.wait_for(closed.wait(), CLOSE_TIMEOUT + START_TIMEOUT + 5)
     except asyncio.TimeoutError:
         raise HTTPException(503, "Stream is closing") from None
     result = state.lookup(ident)
@@ -260,6 +262,7 @@ async def _serve(ws, record, generation, signed_in_until):
     _viewers[ident] = (stop, closed)
     accepted = False
     acquired = False
+    manual = None
     writer = relay = None
     pumps = []
     try:
@@ -271,6 +274,12 @@ async def _serve(ws, record, generation, signed_in_until):
         if not acquired:
             return
         if not state.connection_allowed(state.lookup(ident)):
+            return
+        manual = ManualBrowser(home)
+        await run_in_threadpool(manual.start)
+        if (time.time() >= signed_in_until or not browser_credential.is_current(generation)
+                or not state.connection_allowed(state.lookup(ident))
+                or not lease.viewer_may_send_input(viewer_id, profile_key=str(home))):
             return
         await ws.accept(subprotocol="binary")
         accepted = True
@@ -330,9 +339,16 @@ async def _serve(ws, record, generation, signed_in_until):
                     await asyncio.wait_for(ws.close(code=1000 if accepted else 4403), 2)
             finally:
                 try:
+                    restored = True
+                    if manual is not None:
+                        try:
+                            await run_in_threadpool(manual.close)
+                        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                            restored = False
+                            logger.warning("Could not restore the bot browser: %s", type(exc).__name__)
                     if acquired:
-                        lease.release(viewer_id, profile_key=str(home))
-                    state.finish(ident)
+                        lease.release(viewer_id, profile_key=str(home), epoch=held.epoch)
+                    state.finish(ident, success=restored)
                 finally:
                     _viewers.pop(ident, None)
                     closed.set()
