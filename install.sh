@@ -368,12 +368,22 @@ install_unit server/hermes-backup.service  /etc/systemd/system/hermes-backup.ser
 install_unit server/hermes-backup.timer    /etc/systemd/system/hermes-backup.timer
 install_unit server/hermes-monitor.service /etc/systemd/system/hermes-monitor.service
 install_unit server/hermes-monitor.timer   /etc/systemd/system/hermes-monitor.timer
+install_unit server/hobcrew-metrics.service /etc/systemd/system/hobcrew-metrics.service
+install_unit server/hobcrew-metrics.timer   /etc/systemd/system/hobcrew-metrics.timer
 install_unit server/hermes-deploy.service  /etc/systemd/system/hermes-deploy.service
 install_unit server/hermes-deploy.timer    /etc/systemd/system/hermes-deploy.timer
 install_unit server/docker-volume.conf     /etc/systemd/system/docker.service.d/hermes-volume.conf
 if [ "$units_changed" -eq 1 ]; then systemctl daemon-reload; else note "already up to date"; fi
 systemctl enable --quiet hermes-docker.service hermes-backup.timer hermes-monitor.timer
 systemctl start hermes-backup.timer hermes-monitor.timer
+if [ -n "${SETUP_METRICS_URL:-}${SETUP_METRICS_KEY:-}" ]; then
+  python3 monitor/metrics.py --configure
+fi
+if [ -f /etc/hobcrew/metrics.json ]; then
+  systemctl enable --quiet --now hobcrew-metrics.timer
+else
+  systemctl disable --quiet --now hobcrew-metrics.timer 2>/dev/null || true
+fi
 if [ "$(env_get AUTO_DEPLOY)" = "true" ] && [ ! -d .git ]; then
   systemctl disable --quiet --now hermes-deploy.timer 2>/dev/null || true
   note "automatic deployment from git: off (AUTO_DEPLOY=true, but this installation is not a git checkout)"

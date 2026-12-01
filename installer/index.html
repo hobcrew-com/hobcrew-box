@@ -77,6 +77,7 @@
   #ready-block { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
   #ready-block .hint { margin-top: 0; }
   #ready-block details { margin-top: 10px; }
+  #metrics-settings { margin-top: 18px; }
   .address { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
 
   #model-settings { padding-bottom: 22px; margin: 18px 0 22px; border-bottom: 1px solid var(--line); }
@@ -215,6 +216,15 @@
             <div id="own-slot"></div>
           </details>
         </div>
+        <details id="metrics-settings">
+          <summary data-t="metrics.title"></summary>
+          <p class="hint" id="metrics-hint" data-t="metrics.hint"></p>
+          <label class="name" for="metrics-url" data-t="metrics.url"></label>
+          <input type="text" id="metrics-url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="2048" aria-describedby="metrics-hint metrics-error">
+          <label class="name" for="metrics-key" data-t="metrics.key"></label>
+          <input type="password" id="metrics-key" autocomplete="off" maxlength="1024" aria-describedby="metrics-hint metrics-error">
+          <p class="note bad" id="metrics-error" role="alert" hidden></p>
+        </details>
         <p class="note bad" id="login-error" hidden></p>
         <div class="actions">
           <button class="go" type="submit" id="login-next"></button>
@@ -348,6 +358,10 @@ const WORDS = {
     "login.noUser": "Type a name to sign in with.",
     "login.badUser": "Use letters, digits and the characters . _ @ - in the name.",
     "show": "Show", "hide": "Hide", "back": "Back", "next": "Continue", "install": "Install", "save": "Save and continue",
+    "metrics.title": "Server reports (optional)",
+    "metrics.hint": "To send CPU, memory and disk usage every five minutes, enter the HTTPS address and key from your monitoring service.",
+    "metrics.url": "HTTPS address", "metrics.key": "Key",
+    "metrics.invalid": "Enter a valid HTTPS address and key, or leave both fields blank.",
     "ready.title": "HobCrew Box is already installed",
     "ready.text": "We can check that everything is running as it should.",
     "ready.go": "Check it",
@@ -422,6 +436,10 @@ const WORDS = {
     "login.noUser": "Napište jméno, kterým se budete přihlašovat.",
     "login.badUser": "Ve jménu použijte písmena, číslice a znaky . _ @ -",
     "show": "Zobrazit", "hide": "Skrýt", "back": "Zpět", "next": "Pokračovat", "install": "Nainstalovat", "save": "Uložit a pokračovat",
+    "metrics.title": "Přehled o využití serveru (volitelné)",
+    "metrics.hint": "Chcete-li posílat údaje o vytížení procesoru, paměti a disku každých pět minut, zadejte HTTPS adresu a klíč své monitorovací služby.",
+    "metrics.url": "HTTPS adresa", "metrics.key": "Klíč",
+    "metrics.invalid": "Zadejte platnou HTTPS adresu i klíč, nebo nechte obě pole prázdná.",
     "ready.title": "HobCrew Box už je nainstalovaný",
     "ready.text": "Můžeme zkontrolovat, že všechno běží, jak má.",
     "ready.go": "Zkontrolovat",
@@ -797,12 +815,17 @@ async function advance() {
   const body = {};
   if (draft.domain) body.domain = draft.domain.value;
   if (draft.login) { body.user = draft.login.user; body.password = draft.login.password; }
+  if ($("metrics-url").value.trim() && $("metrics-key").value) {
+    body.metrics_url = $("metrics-url").value.trim();
+    body.metrics_key = $("metrics-key").value;
+  }
   busy = true;
   try {
     const current = await api("POST", state.phase === "idle" ? "/api/start" : "/api/answers", body);
     for (const name in draft) draft[name].sent = true;
     if (draft.login) draft.login.password = "";
     $("password").value = "";
+    $("metrics-key").value = "";
     question = 0;
     logNext = 0;
     $("log").textContent = "";
@@ -831,6 +854,20 @@ $("form-login").addEventListener("submit", (event) => {
   if (!user) { note("login-error", t("login.noUser"), "bad"); return; }
   if (!/^[A-Za-z0-9._@-]{1,64}$/.test(user)) { note("login-error", t("login.badUser"), "bad"); return; }
   if (password.length < 12) { note("login-error", t("login.min"), "bad"); $("password").focus(); return; }
+  const metricsUrl = $("metrics-url").value.trim();
+  const metricsKey = $("metrics-key").value;
+  if (metricsUrl || metricsKey) {
+    let address;
+    try { address = new URL(metricsUrl); } catch {}
+    if (address?.protocol !== "https:" || !/^https:\/\//i.test(metricsUrl) || /\s/.test(metricsUrl) ||
+        address.username || address.password || address.hash || address.port === "0" || !/^[!-~]{1,1024}$/.test(metricsKey)) {
+      note("metrics-error", t("metrics.invalid"), "bad");
+      $("metrics-settings").open = true;
+      $(address?.protocol === "https:" && !metricsKey ? "metrics-key" : "metrics-url").focus();
+      return;
+    }
+  }
+  note("metrics-error", "");
   if (!$("ready-block").hidden) {
     // The address the server offers, unless an own domain was typed in.
     let value = state.server.sslip;
