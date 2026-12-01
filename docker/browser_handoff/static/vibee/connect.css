@@ -1,0 +1,158 @@
+:root {
+  color-scheme: light dark;
+  font: 100%/1.5 system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --page: #f5f8f3;
+  --panel: #fcfdfb;
+  --text: #1c2620;
+  --muted: #4e5c52;
+  --line: #d3ddd0;
+  --input-line: #75877b;
+  --accent: #2f6b4a;
+  --accent-hover: #255a3d;
+  --on-accent: #fcfdfb;
+  --accent-soft: #e6f0e7;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #121813;
+    --panel: #1a221c;
+    --text: #e3ebe4;
+    --muted: #b5c2b8;
+    --line: #3e4c42;
+    --input-line: #89998e;
+    --accent: #8fd3a8;
+    --accent-hover: #a6dfba;
+    --on-accent: #06371e;
+    --accent-soft: #26382c;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+}
+
+.shell {
+  width: min(100% - 2rem, 34rem);
+  margin: 2rem auto;
+  margin: clamp(1.75rem, 9svh, 5.25rem) auto 2rem;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  margin: 0 0 .9rem .125rem;
+  font-size: 1.15rem;
+  font-weight: 720;
+  letter-spacing: -.035em;
+}
+
+.brand img { display: block; }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: clamp(1.3rem, 5vw, 2.85rem);
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(1.8rem, 1.35rem + 2.15vw, 2.7rem);
+  font-weight: 720;
+  line-height: 1.12;
+  letter-spacing: -.047em;
+  text-wrap: balance;
+}
+
+.description {
+  max-inline-size: 37ch;
+  margin: .85rem 0 0;
+  color: var(--muted);
+}
+
+.actions {
+  display: grid;
+  justify-items: start;
+  gap: .75rem;
+  margin-top: 1.65rem;
+}
+
+.actions form { margin: 0; }
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.85rem;
+  padding: .6rem 1.05rem;
+  border: 1px solid transparent;
+  border-radius: .75rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 680;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover { background: var(--accent-hover); }
+.button:active { transform: translateY(1px); }
+.button:disabled { cursor: progress; }
+
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--text);
+  font-weight: 620;
+  text-underline-offset: .2em;
+}
+
+.secondary:hover { color: var(--accent); }
+
+:where(a, button, input):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.sign-in {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1.45rem;
+}
+
+.field { display: grid; gap: .35rem; }
+.field label { font-weight: 625; }
+
+.field input {
+  width: 100%;
+  min-height: 2.85rem;
+  padding: .5rem .75rem;
+  border: 1px solid var(--input-line);
+  border-radius: .75rem;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+
+.feedback {
+  margin: 0;
+  padding: .75rem .85rem;
+  border-radius: .75rem;
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.sign-in .button { justify-self: start; }
+
+@media (max-width: 32rem) {
+  .actions, .actions form, .sign-in .button { width: 100%; }
+  .actions .button { width: 100%; }
+}
