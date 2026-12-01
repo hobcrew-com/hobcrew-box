@@ -13,9 +13,10 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import state
+from . import state, vibee
 
 router = APIRouter()
+router.include_router(vibee.router)
 logger = logging.getLogger(__name__)
 PUBLIC = "/browser-handoff"
 API = "/api/browser-handoff"
