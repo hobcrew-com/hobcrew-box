@@ -1,0 +1,17 @@
+[Unit]
+Description=Send HobCrew server measurements
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/hobcrew/metrics.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 "@REPO_DIR@/monitor/metrics.py" --data-dir "@DATA_DIR@"
+StateDirectory=hobcrew-metrics
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=75
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes

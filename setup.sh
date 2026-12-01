@@ -36,6 +36,7 @@
 #   SETUP_HOST_UPDATES=yes|no           update the system by itself at night (HOST_AUTO_UPDATES)
 #   SETUP_TRUSTED_PROXIES=203.0.113.7   a proxy in front of the Webapp (HERMES_TRUSTED_PROXIES)
 #   SETUP_HANDOFF_PUBLIC_ORIGIN=https://crew.example.org   address used in handoff links
+#   SETUP_METRICS_URL=https://collector.example.com/v1/metrics and SETUP_METRICS_KEY=<bearer key>
 #   SETUP_TLS_CERT=<PEM> SETUP_TLS_KEY=<PEM> [SETUP_TLS_CA=<PEM>]
 #                                       a certificate of your own instead of Let's Encrypt's
 

@@ -1,0 +1,12 @@
+[Unit]
+Description=Send HobCrew metrics every five minutes
+ConditionPathExists=/etc/hobcrew/metrics.json
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00
+RandomizedDelaySec=240
+FixedRandomDelay=yes
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
