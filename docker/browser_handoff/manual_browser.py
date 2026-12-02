@@ -5,6 +5,13 @@ import subprocess
 from threading import Thread
 import time
 
+try:
+    import browser.launcher as browser_launcher
+except ModuleNotFoundError as exc:
+    if exc.name not in {"browser", "browser.launcher"}:
+        raise
+    import tools.browser_launcher as browser_launcher
+
 
 START_TIMEOUT = 8
 CLOSE_TIMEOUT = 4
@@ -18,7 +25,6 @@ class ManualBrowser:
 
     def start(self):
         from hermes_constants import reset_hermes_home_override, set_hermes_home_override
-        from tools import browser_launcher
         from tools.bot_desktop import browser, runtime
         from tools.browser_session import build_browser_env
         from websockets.exceptions import WebSocketException
@@ -70,8 +76,6 @@ class ManualBrowser:
             raise RuntimeError("The manual browser exposed an automation endpoint")
 
     def close(self):
-        from tools import browser_launcher
-
         if self.manual is not None and self.manual.poll() is None:
             # Chromium treats SIGINT as a normal quit, flushing cookies and saving tabs.
             self.manual.send_signal(signal.SIGINT)

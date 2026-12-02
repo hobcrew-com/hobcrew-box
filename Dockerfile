@@ -9,11 +9,11 @@
 # FROM line of its own. It is the -desktop variant: the same Hermes plus the
 # packages for Bot Desktop (Xvnc, Xfce), so that a bot can have a screen of
 # its own; the container has no sudo to add them later. HERMES_IMAGE_TAG
-# overrides it for one build, e.g. v0.23.5 for an image without them; the
+# overrides it for one build, e.g. v0.23.6 for an image without them; the
 # pinned stage is then not used.
 ARG HERMES_IMAGE_TAG=
 ARG HERMES_BASE=${HERMES_IMAGE_TAG:+nousresearch/hermes-agent:}${HERMES_IMAGE_TAG:-pinned}
-FROM nousresearch/hermes-agent:v0.23.5-desktop AS pinned
+FROM nousresearch/hermes-agent:v0.23.6-desktop AS pinned
 FROM ${HERMES_BASE}
 
 # Keep the root entrypoint; s6 drops privileges for the runtime.
@@ -101,7 +101,8 @@ RUN set -e; f=/opt/hermes/agent/codex_headers.py; \
 # the configs once: the default itself is lowered here, in both places Hermes
 # keeps it. A value in a bot's config.yaml still takes precedence. The build
 # fails if this no longer applies to a newer Hermes; adapt it then.
-RUN set -e; r=/opt/hermes/tools/bot_desktop/resources.py; d=/opt/hermes/hermes_cli/config_defaults.py; \
+RUN set -e; r=/opt/hermes/bots/desktop/resources.py; d=/opt/hermes/hermes_cli/config_defaults.py; \
+    if [ ! -f "$r" ]; then r=/opt/hermes/tools/bot_desktop/resources.py; fi; \
     grep -q '^DEFAULT_MIN_FREE_MB = 1536$' "$r"; \
     grep -q '^        "min_free_memory_mb": 1536,$' "$d"; \
     sed -i 's/^DEFAULT_MIN_FREE_MB = 1536$/DEFAULT_MIN_FREE_MB = 400/' "$r"; \
