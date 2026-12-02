@@ -28,11 +28,18 @@ def install(root):
                  '        "headed": bool(os.environ.get("HOBCREW_HANDOFF_ORIGIN")),')
     replace_once(defaults, '        "auto_start": False,\n        # Refuse to start',
                  '        "auto_start": bool(os.environ.get("HOBCREW_HANDOFF_ORIGIN")),\n        # Refuse to start')
-    browser = root / "tools" / "browser_session_cloud.py"
-    replace_once(browser, '    return _memo("headed", lambda: browser_cfg("headed", False, _truthy))',
+    browser = root / "browser"
+    desktop = root / "bots" / "desktop"
+    cloud = browser / "session_cloud.py"
+    lifecycle = browser / "session_lifecycle.py"
+    if not cloud.is_file():
+        cloud = root / "tools" / "browser_session_cloud.py"
+        lifecycle = root / "tools" / "browser_session_lifecycle.py"
+    if not desktop.is_dir():
+        desktop = root / "tools" / "bot_desktop"
+    replace_once(cloud, '    return _memo("headed", lambda: browser_cfg("headed", False, _truthy))',
                  '    from hobcrew_browser_handoff.state import origin\n'
                  '    return _memo("headed", lambda: browser_cfg("headed", bool(origin()), _truthy))')
-    lifecycle = root / "tools" / "browser_session_lifecycle.py"
     replace_once(
         lifecycle,
         "    return bool(session_info) and bs.human_holds_shared_browser(session_info)",
@@ -44,7 +51,7 @@ def install(root):
         '        session_info.get("shared_profile") and open_for_profile(get_hermes_home())\n'
         "    )",
     )
-    lease = root / "tools" / "bot_desktop" / "lease.py"
+    lease = desktop / "lease.py"
     replace_once(lease, 'def acquire(viewer_id: str, *, profile_key: Optional[str] = None, reason: str = "") -> Lease:',
                  'def acquire(viewer_id: str, *, profile_key: Optional[str] = None, reason: str = "",\n'
                  '            unless_human: bool = False) -> Lease:')
