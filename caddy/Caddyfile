@@ -14,7 +14,5 @@
 # The dashboard (127.0.0.1:9119) is not published; reach it over an SSH tunnel.
 {$HERMES_DOMAIN} {
 	import /etc/caddy/tls/*.caddy
-	@vibeeCallback path /api/mcp/oauth/callback/hobcrew-vibee /api/mcp/oauth/callback/hobcrew-vibee/return
-	log_skip @vibeeCallback
 	reverse_proxy 127.0.0.1:9120
 }

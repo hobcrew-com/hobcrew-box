@@ -17,9 +17,7 @@ def install(root):
         "app.include_router(_display_routes.router)",
         "app.include_router(_display_routes.router)\n"
         "from hobcrew_browser_handoff.routes import router as _hobcrew_handoff_router\n"
-        "app.include_router(_hobcrew_handoff_router)\n"
-        "from hobcrew_browser_handoff.vibee import advertise as _hobcrew_vibee_advertise\n"
-        "app.middleware('http')(_hobcrew_vibee_advertise)",
+        "app.include_router(_hobcrew_handoff_router)",
     )
     defaults = cli / "config_defaults.py"
     replace_once(defaults, "from hermes_cli.config_defaults_auxiliary import _aux",
