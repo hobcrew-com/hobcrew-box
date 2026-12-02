@@ -11,8 +11,8 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from hobcrew_browser_handoff.manual_browser import ManualBrowser
-from tools import browser_launcher, browser_session
+from hobcrew_browser_handoff.manual_browser import ManualBrowser, browser_launcher
+from tools import browser_session
 from tools.bot_desktop import browser, runtime
 
 

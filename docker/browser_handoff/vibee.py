@@ -134,7 +134,12 @@ def _oauth_config():
 
 
 def _new_flow(home):
-    from tools.mcp_dashboard_oauth import DashboardOAuthFlow
+    try:
+        from tools.mcp.dashboard_oauth import DashboardOAuthFlow
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"tools.mcp", "tools.mcp.dashboard_oauth"}:
+            raise
+        from tools.mcp_dashboard_oauth import DashboardOAuthFlow
 
     return DashboardOAuthFlow(
         flow_id=secrets.token_urlsafe(24),

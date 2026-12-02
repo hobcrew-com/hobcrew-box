@@ -79,11 +79,15 @@ jobs:
           screen="$(docker run --rm --network none --entrypoint /opt/hermes/bin/hermes "$IMAGE:$VERSION" computer-use screen status || true)"
           grep -F ']: installed' <<< "$screen"
 
-          # Exercise the installed handoff code and its bundled viewer.
+          # Exercise the installed handoff, its bundled viewer and the Vibee connection.
           docker run --rm --network none --user hermes --workdir /opt/hermes \
             --mount "type=bind,source=$PWD/tests,target=/test,readonly" \
             -e PYTHONPATH=/opt/hermes -e HOBCREW_TEST_BROWSER=1 --entrypoint /opt/hermes/.venv/bin/python \
             "$IMAGE:$VERSION" -m unittest discover -s /test -p 'test_*browser*.py' -v
+          docker run --rm --network none --user hermes --workdir /opt/hermes \
+            --mount "type=bind,source=$PWD/tests,target=/test,readonly" \
+            -e PYTHONPATH=/opt/hermes --entrypoint /opt/hermes/.venv/bin/python \
+            "$IMAGE:$VERSION" -m unittest discover -s /test -p 'test_vibee_connection.py' -v
 
           # What an installation gets out of it.
           out="$(mktemp -d)"
