@@ -7,7 +7,7 @@
 # `restic copy` to a second repository.
 #
 # What is saved: the Hermes state (config, sessions, cron, skills, profiles),
-# openknowledge, projects, tool configuration, this repository including
+# projects, tool configuration, this repository including
 # instance/ (settings and encrypted secrets), and whatever BACKUP_EXTRA_PATHS
 # in instance/.env names. Everything Hermes can download or rebuild is left
 # out. Not saved: the age key; keep a copy of a key that can decrypt
@@ -49,7 +49,7 @@ RESTIC_IMAGE="${RESTIC_IMAGE:-restic/restic:0.18.1}"
 MIN_FREE_KB=$((3 * 1024 * 1024))
 
 # Relative to $SRC.
-INCLUDE=(.hermes .local/bin .config .ssh openknowledge projects)
+INCLUDE=(.hermes .local/bin .config .ssh projects)
 # The installation's own additions: BACKUP_EXTRA_PATHS in instance/.env,
 # separated by spaces, relative to $SRC as well (state of its own containers).
 read -r -a extra <<< "$(env_get BACKUP_EXTRA_PATHS)"

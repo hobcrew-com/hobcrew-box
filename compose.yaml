@@ -85,7 +85,7 @@ services:
       # the data is also mounted under /home/hermes/... (see volumes), and cron
       # jobs keep their state files under those absolute paths. The check
       # compares path prefixes, so each mount has to be listed.
-      HERMES_WRITE_SAFE_ROOT: "/opt/data:/home/hermes/.hermes:/home/hermes/openknowledge:/home/hermes/projects:/home/hermes/.local/bin"
+      HERMES_WRITE_SAFE_ROOT: "/opt/data:/home/hermes/.hermes:/home/hermes/projects:/home/hermes/.local/bin"
       # The SearXNG below; the agent's web_search asks it (plugins/hobcrew_box).
       SEARXNG_URL: http://127.0.0.1:8888
 
@@ -100,11 +100,9 @@ services:
       # Cron jobs and state files reference these absolute paths, so the
       # container side stays /home/hermes/... wherever the data lives.
       - ${HERMES_DATA_DIR:-/home/hermes}/.hermes:/home/hermes/.hermes
-      - ${HERMES_DATA_DIR:-/home/hermes}/openknowledge:/home/hermes/openknowledge
       - ${HERMES_DATA_DIR:-/home/hermes}/projects:/home/hermes/projects
-      # Helper scripts the agent wrote for itself and refers to by absolute
-      # path, e.g. the git SSH wrapper that openknowledge's core.sshCommand
-      # points at. Not on PATH in the container.
+      # Helper scripts the agent refers to by absolute path.
+      # This directory is not on PATH in the container.
       - ${HERMES_DATA_DIR:-/home/hermes}/.local/bin:/home/hermes/.local/bin
       # Mail accounts for himalaya; passwords come from the secrets via environment.
       - ${HERMES_DATA_DIR:-/home/hermes}/.config/himalaya:/opt/data/.config/himalaya:ro

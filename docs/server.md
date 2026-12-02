@@ -45,7 +45,6 @@ All state is in `HERMES_DATA_DIR`. The image is stateless.
 | Path in the data directory | Contents | In the `hermes` container |
 | --- | --- | --- |
 | `.hermes` | config, sessions, cron, skills, profiles, `state.db` | `/opt/data` and `/home/hermes/.hermes` |
-| `openknowledge` | Obsidian repository | `/home/hermes/openknowledge` |
 | `projects` | projects | `/home/hermes/projects` |
 | `.config/himalaya` | mail settings (the passwords are in the secrets) | `/opt/data/.config/himalaya` |
 | `.local/bin` | the agent's helper scripts, e.g. an SSH wrapper for git | `/home/hermes/.local/bin` |

@@ -134,7 +134,7 @@ if [ ! -d "$DATA_DIR" ]; then
 fi
 # .hermes/.config/himalaya is where compose mounts the mail configuration
 # inside the data mount; Docker would create a missing mount point as root.
-for dir in .hermes openknowledge projects .config/himalaya .local/bin .hermes/.config/himalaya; do
+for dir in .hermes projects .config/himalaya .local/bin .hermes/.config/himalaya; do
   if [ ! -d "$DATA_DIR/$dir" ]; then
     as_owner mkdir -p "$DATA_DIR/$dir"
     note "created $DATA_DIR/$dir"

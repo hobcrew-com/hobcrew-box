@@ -5,7 +5,7 @@
 1. it copies all SQLite databases through the backup API (consistent even while
    running),
 2. it stores them, together with the Hermes state, `BACKUP_EXTRA_PATHS`,
-   `openknowledge`, `projects`, the tool configuration and this repository
+   `projects`, the tool configuration and this repository
    including `instance/` and the encrypted secrets, in the restic repository
    `<data>/backups/restic-repo`,
 3. it keeps 7 daily, 4 weekly and 3 monthly snapshots and verifies the
