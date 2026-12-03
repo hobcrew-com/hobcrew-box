@@ -119,6 +119,7 @@ COPY --chmod=0755 docker/apps-secrets.sh /usr/local/bin/hobcrew-apps-secrets
 # in every profile like a bundled backend. The build fails if it no longer
 # loads in a newer Hermes; adapt it then.
 COPY docker/browser_handoff /opt/hermes/hobcrew_browser_handoff
+COPY docker/important_messages /opt/hermes/hobcrew_important_messages
 COPY plugins/hobcrew_secrets /opt/hermes/plugins/hobcrew/secrets
 RUN cd /opt/hermes && home="$(mktemp -d)" \
  && HERMES_HOME="$home" HOME="$home" .venv/bin/python -W ignore -c 'from hermes_cli.plugins import discover_plugins, get_plugin_manager; discover_plugins(force=True); p = get_plugin_manager()._plugins.get("hobcrew/secrets"); assert p is not None and p.enabled and not p.error, p; from tools.registry import registry; assert registry.get_entry("hobcrew_secrets") is not None and registry.get_entry("hobcrew_browser_handoff") is not None' \
@@ -133,6 +134,7 @@ RUN set -e; viewer=/opt/hermes/hobcrew_browser_handoff/static/novnc; mkdir -p "$
       noVNC-1.7.0/core noVNC-1.7.0/vendor noVNC-1.7.0/AUTHORS noVNC-1.7.0/LICENSE.txt noVNC-1.7.0/docs; \
     test -r "$viewer/core/rfb.js"; rm /tmp/hobcrew-novnc.tar.gz; \
     /opt/hermes/.venv/bin/python /opt/hermes/hobcrew_browser_handoff/install.py
+RUN /opt/hermes/.venv/bin/python /opt/hermes/hobcrew_important_messages/install.py
 
 # The image also carries the files a server needs around the containers
 # (compose.yaml, the scripts, the systemd units), so that an installation

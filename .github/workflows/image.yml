@@ -79,11 +79,13 @@ jobs:
           screen="$(docker run --rm --network none --entrypoint /opt/hermes/bin/hermes "$IMAGE:$VERSION" computer-use screen status || true)"
           grep -F ']: installed' <<< "$screen"
 
-          # Exercise the installed handoff code and its bundled viewer.
-          docker run --rm --network none --user hermes --workdir /opt/hermes \
-            --mount "type=bind,source=$PWD/tests,target=/test,readonly" \
-            -e PYTHONPATH=/opt/hermes -e HOBCREW_TEST_BROWSER=1 --entrypoint /opt/hermes/.venv/bin/python \
-            "$IMAGE:$VERSION" -m unittest discover -s /test -p 'test_*browser*.py' -v
+          # Exercise the installed handoff and important-message routes.
+          for test_pattern in 'test_*browser*.py' 'test_important_messages.py'; do
+            docker run --rm --network none --user hermes --workdir /opt/hermes \
+              --mount "type=bind,source=$PWD/tests,target=/test,readonly" \
+              -e PYTHONPATH=/opt/hermes -e HOBCREW_TEST_BROWSER=1 --entrypoint /opt/hermes/.venv/bin/python \
+              "$IMAGE:$VERSION" -m unittest discover -s /test -p "$test_pattern" -v
+          done
 
           # What an installation gets out of it.
           out="$(mktemp -d)"
