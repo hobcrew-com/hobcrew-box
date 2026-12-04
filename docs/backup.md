@@ -2,8 +2,8 @@
 
 `hermes-backup.timer` runs `backup/hermes-backup.sh` daily at 03:30:
 
-1. it copies all SQLite databases through the backup API (consistent even while
-   running),
+1. it copies SQLite databases through the backup API (consistent even while
+   running), allowing up to 60 seconds per database,
 2. it stores them, together with the Hermes state, `BACKUP_EXTRA_PATHS`,
    `projects`, the tool configuration and this repository
    including `instance/` and the encrypted secrets, in the restic repository
@@ -11,7 +11,11 @@
 3. it keeps 7 daily, 4 weekly and 3 monthly snapshots and verifies the
    repository.
 
-It leaves out everything Hermes can download or build again.
+It leaves out files Hermes can download or build again, including Chromium's
+segmentation metrics database. Browser settings and sessions are included.
+The service stops a run after two hours. If a database copy fails, its path
+and the error are in the journal. The last successful backup timestamp advances
+only after restic has verified the repository.
 
 Manual run and result:
 

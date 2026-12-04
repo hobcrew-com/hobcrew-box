@@ -108,7 +108,13 @@ fi
 
 # ── Backup ───────────────────────────────────────────────────────────────────
 result="$(systemctl show hermes-backup.service -p Result --value 2>/dev/null)"
-if [ "$result" = success ]; then ok "last backup run did not fail"; else fail "last backup run: $result"; fi
+recorded_result="$(cat "$DATA_DIR/backups/last-failure" 2>/dev/null)"
+case "${recorded_result:-$result}" in
+  success) ok "last backup run did not fail" ;;
+  timeout) fail "last backup run: time limit exceeded (see journalctl -u hermes-backup)" ;;
+  sqlite-copy) fail "last backup run: database copy failed (see journalctl -u hermes-backup)" ;;
+  *) fail "last backup run: ${recorded_result:-${result:-unknown}} (see journalctl -u hermes-backup)" ;;
+esac
 stamp="$DATA_DIR/backups/last-success"
 if [ -f "$stamp" ]; then
   age_h=$(( ( $(date +%s) - $(stat -c %Y "$stamp") ) / 3600 ))

@@ -13,5 +13,7 @@ OnFailure=hermes-monitor.service
 [Service]
 Type=oneshot
 ExecStart=@REPO_DIR@/backup/hermes-backup.sh
+ExecStopPost=@REPO_DIR@/backup/hermes-backup.sh --record-systemd-result
+TimeoutStartSec=2h
 Nice=10
 IOSchedulingClass=idle
