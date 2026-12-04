@@ -38,6 +38,9 @@ jobs:
           installer/sums.sh --check
           python3 -m unittest discover -s installer -p 'test_*.py'
 
+      - name: Test backup and restore with restic
+        run: HOBCREW_TEST_RESTIC=1 python3 -m unittest discover -s tests -p test_backup.py -v
+
       - name: Name and version
         id: name
         run: |
@@ -89,7 +92,7 @@ jobs:
           out="$(mktemp -d)"
           docker run --rm --network none -v "$out:/out" --entrypoint hobcrew-box-extract "$IMAGE:$VERSION"
           for file in compose.yaml install.sh setup.sh pair.sh check.sh sops.sh update.sh lib/ui.sh lib/deploy.sh lib/swap.sh release.env \
-                      backup/hermes-backup.sh monitor/hermes-monitor.sh monitor/metrics.py server/hobcrew-metrics.service server/hobcrew-metrics.timer server/hermes-docker.service \
+                      backup/hermes-backup.sh backup/sqlite-copies.py monitor/hermes-monitor.sh monitor/metrics.py server/hobcrew-metrics.service server/hobcrew-metrics.timer server/hermes-docker.service \
                       caddy/Caddyfile searxng/settings.yml plugins/hobcrew_box/provider.py \
                       instance.example/env.example docs/installation.md; do
             test -s "$out/$file" || { echo "missing in the image: $file"; exit 1; }

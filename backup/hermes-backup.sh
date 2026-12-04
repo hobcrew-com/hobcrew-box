@@ -38,6 +38,23 @@ image_ref() {
 SRC="$(env_get HERMES_DATA_DIR)"
 SRC="${SRC:-/home/hermes}"
 DEST="$SRC/backups"
+SQLITE_COPY_FAILED=42
+
+if [ "${1:-}" = --record-systemd-result ]; then
+  # systemd resets Result when the next run starts. Keep the previous failure
+  # visible until a run has actually saved and verified a snapshot.
+  result="${SERVICE_RESULT:-success}"
+  if [ "$result" = exit-code ] && [ "${EXIT_STATUS:-}" = "$SQLITE_COPY_FAILED" ]; then
+    result=sqlite-copy
+  fi
+  if [ "$result" != success ] && [ -d "$DEST" ]; then
+    tmp="$(mktemp "$DEST/.last-failure.XXXXXX")"
+    printf '%s\n' "$result" > "$tmp"
+    mv -f -- "$tmp" "$DEST/last-failure"
+  fi
+  exit 0
+fi
+
 REPO="$DEST/restic-repo"
 PASSWORD_FILE="$DEST/restic-password"   # only used before the encrypted secrets existed
 KEY_FILE="$(env_get SOPS_AGE_KEY_FILE)"
@@ -66,7 +83,10 @@ free_kb=$(df --output=avail -k "$SRC" | tail -n1)
 [ "$free_kb" -ge "$MIN_FREE_KB" ] || { echo "backup: less than 3 GB free on $SRC" >&2; exit 1; }
 
 umask 077
-mkdir -p "$DEST" "$REPO" "$CACHE"
+mkdir -p "$DEST"
+exec 9>"$DEST/backup.lock"
+flock -n 9 || { echo "backup: another run is still active" >&2; exit 1; }
+mkdir -p "$REPO" "$CACHE"
 
 # Repository password: from the encrypted secrets, passed on in the
 # environment only. A password file from an older setup still works.
@@ -86,46 +106,18 @@ else
   exit 1
 fi
 
-# 1. Consistent copies of every SQLite database; the live files are excluded.
-rm -rf "$DUMP"
+# 1. Consistent copies of the SQLite databases needed for a restore.
+cleanup_copies() {
+  rm -rf -- "$DUMP"
+  rm -f -- "$EXCLUDES"
+}
+rm -rf -- "$DUMP"
+trap cleanup_copies EXIT
 mkdir -p "$DUMP"
-python3 - "$SRC" "$DUMP" "$EXCLUDES" "${INCLUDE[*]}" "${SKIP[*]}" <<'PY'
-import os, sqlite3, sys
-
-src, dump, excludes_path, include, skip = sys.argv[1:6]
-skip = {os.path.join(src, p) for p in skip.split()}
-excludes = sorted(skip)
-count = 0
-for top in include.split():
-    for root, dirs, files in os.walk(os.path.join(src, top)):
-        dirs[:] = [d for d in dirs
-                   if os.path.join(root, d) not in skip and not os.path.islink(os.path.join(root, d))]
-        for name in files:
-            path = os.path.join(root, name)
-            try:
-                if os.path.islink(path):
-                    continue
-                with open(path, "rb") as fh:
-                    if fh.read(16) != b"SQLite format 3\x00":
-                        continue
-            except OSError:
-                continue
-            target = os.path.join(dump, os.path.relpath(path, src))
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            source = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=60)
-            copy = sqlite3.connect(target)
-            with copy:
-                source.backup(copy)
-            copy.close()
-            source.close()
-            excludes += [path, path + "-wal", path + "-shm"]
-            count += 1
-# restic reads these as glob patterns; file names may contain [, * or ?.
-escape = str.maketrans({c: "\\" + c for c in "\\[]*?"})
-with open(excludes_path, "w") as fh:
-    fh.write("\n".join(p.translate(escape) for p in excludes) + "\n")
-print(f"backup: copied {count} SQLite databases")
-PY
+if ! python3 "$REPO_DIR/backup/sqlite-copies.py" "$SRC" "$DUMP" "$EXCLUDES" \
+  --include "${INCLUDE[@]/#/./}" --skip "${SKIP[@]}"; then
+  exit "$SQLITE_COPY_FAILED"
+fi
 
 # 2. restic, from its official image; the host needs only Docker.
 restic() {
@@ -152,7 +144,9 @@ restic forget --tag daily --keep-daily 7 --keep-weekly 4 --keep-monthly 3 --prun
 restic check
 
 # The copies are in the repository now; do not keep a second 600 MB around.
-rm -rf "$DUMP"
-# check.sh reads the age of this file.
+cleanup_copies
+trap - EXIT
+# Publish success only after restic verified the repository.
 touch "$DEST/last-success"
+rm -f -- "$DEST/last-failure"
 echo "backup: done"
