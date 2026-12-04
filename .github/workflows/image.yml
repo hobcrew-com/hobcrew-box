@@ -39,7 +39,8 @@ jobs:
           python3 -m unittest discover -s installer -p 'test_*.py'
 
       - name: Test backup and restore with restic
-        run: HOBCREW_TEST_RESTIC=1 python3 -m unittest discover -s tests -p test_backup.py -v
+        # Match the backup service's UID so it can also clean up restored files.
+        run: sudo env HOBCREW_TEST_RESTIC=1 python3 -m unittest discover -s tests -p test_backup.py -v
 
       - name: Name and version
         id: name
