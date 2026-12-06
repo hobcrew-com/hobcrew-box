@@ -52,6 +52,10 @@ Anthropic or OpenRouter API key. Choose a provider and enter its model ID and
 API key. The key is saved on your server and the assistant restarts. The page
 also opens the Webapp and shows the QR code for the mobile app.
 
+**Kapitán** (`@kapitan`) is the first bot on a new server. Its Bot Chat opens
+with a welcome message. Ask Kapitán to assign work to your other bots, check
+their progress, or review what they send back.
+
 About the installer's address:
 
 - The browser warns about the certificate once. No authority signs one for a

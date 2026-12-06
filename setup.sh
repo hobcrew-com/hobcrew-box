@@ -331,6 +331,16 @@ fi
 step "Downloading the images and preparing the server" ./install.sh --prepare
 IMAGE="$(image_ref)"
 
+# Set up the first bot before the model wizard or gateway seeds Hermes' identity.
+if [ ! -e "$DATA_DIR/.hermes/config.yaml" ]; then
+  docker run --rm --network none -u "$RUN_UID:$RUN_GID" \
+    -w /opt/hermes -e PYTHONPATH=/opt/hermes -e HERMES_HOME=/opt/data -e HOME=/opt/data \
+    -v "$DATA_DIR/.hermes:/opt/data" \
+    -v "$REPO_DIR/lib/seed-first-bot.py:/opt/seed-first-bot.py:ro" \
+    --entrypoint /opt/hermes/.venv/bin/python "$IMAGE" /opt/seed-first-bot.py /opt/data "$DOMAIN" ||
+    die "could not set up the first bot"
+fi
+
 # Tools from the image; nothing else is installed on the host.
 sops_encrypt() {  # <name>: JSON on stdin -> instance/secrets/<name>.enc.yaml
   local out="instance/secrets/$1.enc.yaml"
