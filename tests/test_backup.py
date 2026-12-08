@@ -150,6 +150,17 @@ class ResticBackupTest(unittest.TestCase):
             (profile / "Local State").write_text("{}")
             create_database(profile / "Default/Network/Cookies", "session")
 
+            markers = {
+                "SingletonLock": "previous-host-4321",
+                "SingletonSocket": "/tmp/previous-chromium/SingletonSocket",
+                "SingletonCookie": "12345",
+            }
+            for name, target in markers.items():
+                (profile / name).symlink_to(target)
+            unrelated = source / "projects/SingletonLock"
+            unrelated.parent.mkdir()
+            unrelated.symlink_to("keep-this-link")
+
             backup = source / "backups"
             backup.mkdir()
             password = backup / "restic-password"
@@ -213,6 +224,10 @@ class ResticBackupTest(unittest.TestCase):
             self.assertEqual(read_database(saved_databases / ".hermes/state.db"), "crew state")
             self.assertEqual(read_database(saved_databases / ".hermes/profile/Default/Network/Cookies"), "session")
             self.assertTrue((restored_source / ".hermes/profile/Local State").is_file())
+            for name, target in markers.items():
+                self.assertEqual(os.readlink(profile / name), target)
+                self.assertFalse(os.path.lexists(restored_source / profile.relative_to(source) / name))
+            self.assertEqual(os.readlink(restored_source / unrelated.relative_to(source)), "keep-this-link")
             self.assertFalse((restored_source / ukm.relative_to(source)).exists())
             self.assertFalse((saved_databases / ukm.relative_to(source)).exists())
 
