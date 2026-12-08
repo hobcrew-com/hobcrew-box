@@ -9,6 +9,7 @@ import time
 
 SQLITE_HEADER = b"SQLite format 3\x00"
 SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
+READONLY_RETRY_DELAYS = (2, 5)
 
 
 def sqlite_files(path):
@@ -23,9 +24,33 @@ def copy_database(path, target, timeout):
             raise TimeoutError(f"SQLite copy exceeded {timeout:g}s")
 
     target.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.25)) as source:
-        with closing(sqlite3.connect(target)) as destination:
-            source.backup(destination, pages=128, progress=check_deadline, sleep=0.1)
+    for delay in (*READONLY_RETRY_DELAYS, None):
+        try:
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.25)) as source:
+                with closing(sqlite3.connect(target)) as destination:
+                    source.backup(destination, pages=128, progress=check_deadline, sleep=0.1)
+            return
+        except sqlite3.Error as error:
+            code = getattr(error, "sqlite_errorcode", 0)
+            # Extended result codes keep the primary result in the low byte.
+            if code & 0xFF != sqlite3.SQLITE_READONLY:
+                raise
+            # Start with fresh connections and a clean destination on every attempt.
+            for file in sqlite_files(target):
+                file.unlink(missing_ok=True)
+            if delay is None or time.monotonic() + delay >= deadline:
+                raise
+            print(
+                f"backup: {str(path)!r}: {sqlite_error_detail(error)}; retrying in {delay}s",
+                file=sys.stderr,
+                flush=True,
+            )
+            time.sleep(delay)
+
+
+def sqlite_error_detail(error):
+    name = getattr(error, "sqlite_errorname", None)
+    return f"{name} ({error.sqlite_errorcode}): {error}" if name else str(error)
 
 
 def has_sqlite_header(path):
@@ -66,7 +91,9 @@ def prepare_copies(source, dump, includes, skip, timeout):
                         continue
                     copy_database(path, dump / path.relative_to(source), timeout)
                 except (OSError, sqlite3.Error) as error:
-                    raise RuntimeError(f"{str(path.relative_to(source))!r}: {error}") from error
+                    raise RuntimeError(
+                        f"{str(path.relative_to(source))!r}: {sqlite_error_detail(error)}"
+                    ) from error
                 excludes.update(sqlite_files(path))
                 count += 1
     return excludes, count

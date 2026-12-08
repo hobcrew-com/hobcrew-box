@@ -1,12 +1,14 @@
 from contextlib import closing
 import os
 from pathlib import Path
+import runpy
 import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 BOX = Path(__file__).resolve().parents[1]
@@ -41,6 +43,53 @@ class SqliteCopiesTest(unittest.TestCase):
              "--include", *includes, "--skip", ".hermes/cache", "--timeout", "0.5"],
             capture_output=True, text=True, timeout=5,
         )
+
+    def test_readonly_copy_retries_then_saves_a_valid_copy(self):
+        helper = runpy.run_path(str(BOX / "backup/sqlite-copies.py"))
+        source = self.root / "state.db"
+        target = self.dump / "state.db"
+        create_database(source, "saved")
+        connect = sqlite3.connect
+        error = sqlite3.OperationalError("attempt to write a readonly database")
+        error.sqlite_errorcode = sqlite3.SQLITE_READONLY_ROLLBACK
+        error.sqlite_errorname = "SQLITE_READONLY_ROLLBACK"
+        attempts = 0
+
+        def connect_after_recovery(path, *args, **kwargs):
+            nonlocal attempts
+            if path == source.as_uri() + "?mode=ro":
+                attempts += 1
+                if attempts == 1:
+                    target.touch()
+                    target.with_name("state.db-journal").touch()
+                    raise error
+                self.assertFalse(target.exists())
+                self.assertFalse(target.with_name("state.db-journal").exists())
+            return connect(path, *args, **kwargs)
+
+        with patch.object(sqlite3, "connect", side_effect=connect_after_recovery), \
+                patch.object(helper["time"], "sleep") as sleep, patch("sys.stderr") as stderr:
+            helper["copy_database"](source, target, 60)
+
+        sleep.assert_called_once_with(2)
+        self.assertIn("SQLITE_READONLY_ROLLBACK (776)", stderr.write.call_args_list[0].args[0])
+        self.assertEqual(read_database(target), "saved")
+
+    def test_persistent_readonly_copy_fails_after_two_retries(self):
+        helper = runpy.run_path(str(BOX / "backup/sqlite-copies.py"))
+        error = sqlite3.OperationalError("attempt to write a readonly database")
+        error.sqlite_errorcode = sqlite3.SQLITE_READONLY
+        error.sqlite_errorname = "SQLITE_READONLY"
+        target = self.dump / "state.db"
+
+        with patch.object(sqlite3, "connect", side_effect=error) as connect, \
+                patch.object(helper["time"], "sleep") as sleep, patch("sys.stderr"), \
+                self.assertRaises(sqlite3.OperationalError):
+            helper["copy_database"](self.root / "state.db", target, 60)
+
+        self.assertEqual(connect.call_count, 3)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [2, 5])
+        self.assertFalse(target.exists())
 
     def test_locked_required_database_has_a_bounded_failure_with_its_path(self):
         path = self.root / ".hermes/state.db"
