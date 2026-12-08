@@ -9,6 +9,7 @@ import time
 
 SQLITE_HEADER = b"SQLite format 3\x00"
 SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
+CHROMIUM_SINGLETON_FILES = ("SingletonLock", "SingletonSocket", "SingletonCookie")
 READONLY_RETRY_DELAYS = (2, 5)
 
 
@@ -80,6 +81,8 @@ def prepare_copies(source, dump, includes, skip, timeout):
             # settings, cookies and other databases in the backup.
             if "Local State" in names and (root / "Local State").is_file():
                 excludes.update(sqlite_files(root / "segmentation_platform/ukm_db"))
+                # These symlinks refer to a specific running browser and host.
+                excludes.update(root / name for name in CHROMIUM_SINGLETON_FILES)
             if root.name == "segmentation_platform" and (root.parent / "Local State").is_file():
                 excludes.update(sqlite_files(root / "ukm_db"))
             for name in names:
