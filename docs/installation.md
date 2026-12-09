@@ -289,8 +289,9 @@ The steps:
 2. It runs a backup (`hermes-backup.service`).
 3. It waits until no cron job of the agent is about to start.
 4. It puts the release's files in place, runs `./install.sh` and restarts the stack.
-5. It runs `check.sh`. If that fails, it puts the previous release back the
-   same way and restarts again.
+5. It waits up to 10 minutes for the Webapp to answer, then runs `check.sh`.
+   If startup or the checks fail, it puts the previous release back and
+   restarts again.
 6. When the new release passed, it removes the previous image (about 5 GB).
 
 The result goes to `instance/notify.sh`, if there is one. Exit codes: 0 updated
@@ -298,6 +299,10 @@ or up to date, 1 failed with nothing changed, 3 failed and rolled back,
 4 failed and the previous release did not come back healthy either.
 
 Which release runs: the first line of `./check.sh`, or `cat release.env`.
+
+When upgrading an older installation to Hermes 1.0, update the installed
+`lib/deploy.sh` before running `update.sh`. The updater reads this helper
+before it extracts any files from the target image.
 
 ### By hand
 
