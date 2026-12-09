@@ -8,19 +8,25 @@
 #                           and check.sh --quiet passes (its failures on stdout)
 
 webapp_up() {
-  case "$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' http://127.0.0.1:9120/ 2>/dev/null)" in
+  case "$(curl -s -o /dev/null --max-time "$1" -w '%{http_code}' http://127.0.0.1:9120/ 2>/dev/null)" in
     200|301|302) return 0 ;; *) return 1 ;;
   esac
 }
 
-# Restart the stack and wait until the Webapp answers and the checks pass.
+# Restart the stack and give the Webapp up to 10 minutes to answer.
 restart_and_check() {
   systemctl restart hermes-docker.service || return 1
-  local i
-  for i in $(seq 1 100); do webapp_up && break; sleep 3; done
-  webapp_up || return 1
-  sleep 20   # let the gateway connect to its platforms
-  "$REPO_DIR/check.sh" --quiet
+  local deadline=$((SECONDS + 600)) remaining
+  while (( (remaining = deadline - SECONDS) > 0 )); do
+    if webapp_up "$((remaining < 10 ? remaining : 10))"; then
+      sleep 20   # let the gateway connect to its platforms
+      "$REPO_DIR/check.sh" --quiet
+      return
+    fi
+    remaining=$((deadline - SECONDS))
+    if (( remaining > 0 )); then sleep "$((remaining < 3 ? remaining : 3))"; fi
+  done
+  return 1
 }
 
 # Do not cut off a cron job that is about to start; running turns are drained

@@ -18,8 +18,8 @@
 #   3. waits until no cron job of the agent is about to start
 #   4. puts the release's files in place (docker/extract.sh), runs ./install.sh
 #      and restarts the stack
-#   5. runs check.sh; if it fails, puts the previous release's files and image
-#      back the same way and restarts again
+#   5. waits up to 10 minutes for the Webapp, then runs check.sh; if startup
+#      or the checks fail, puts the previous release back and restarts again
 #   6. removes the previous image (about 5 GB) when the new one passed
 #
 # The result goes to stdout, the journal of whoever ran it and, when the
