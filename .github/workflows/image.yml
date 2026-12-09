@@ -81,14 +81,19 @@ jobs:
           docker run --rm --network none --entrypoint /opt/hermes/.venv/bin/python "$IMAGE:$VERSION" -c 'import qrcode; qrcode.QRCode().get_matrix'
           # Bot Desktop: the packages for a bot's screen are in the image. The
           # command exits 1 while no screen is running, so only its report counts.
-          screen="$(docker run --rm --network none --entrypoint /opt/hermes/bin/hermes "$IMAGE:$VERSION" computer-use screen status || true)"
+          screen="$(docker run --rm --init --network none --user hermes \
+            -e HOME=/tmp/hermes-check -e HERMES_HOME=/tmp/hermes-check \
+            --entrypoint /opt/hermes/bin/hermes "$IMAGE:$VERSION" computer-use screen status || true)"
           grep -F ']: installed' <<< "$screen"
 
-          # Exercise the installed handoff code and its bundled viewer.
-          docker run --rm --network none --user hermes --workdir /opt/hermes \
-            --mount "type=bind,source=$PWD/tests,target=/test,readonly" \
-            -e PYTHONPATH=/opt/hermes -e HOBCREW_TEST_BROWSER=1 --entrypoint /opt/hermes/.venv/bin/python \
-            "$IMAGE:$VERSION" -m unittest discover -s /test -p 'test_*browser*.py' -v
+          # Exercise the installed handoff, its browser viewer and the first bot.
+          for pattern in 'test_*browser*.py' test_first_bot.py; do
+            docker run --rm --init --network none --user hermes --workdir /opt/hermes \
+              --mount "type=bind,source=$PWD/tests,target=/test,readonly" \
+              -e HOME=/tmp/hermes-test -e HERMES_HOME=/tmp/hermes-test \
+              -e PYTHONPATH=/opt/hermes -e HOBCREW_TEST_BROWSER=1 --entrypoint /opt/hermes/.venv/bin/python \
+              "$IMAGE:$VERSION" -m unittest discover -s /test -p "$pattern" -v
+          done
 
           # What an installation gets out of it.
           out="$(mktemp -d)"

@@ -57,8 +57,8 @@ class FirstBotTest(unittest.TestCase):
 
     def test_hermes_enables_messaging_and_discovers_local_bots(self):
         from hermes_cli.profiles import read_profile_meta
-        from tools.bot_mode_dm import ensure_message_agent_tool, message_agent_authorized
-        from tools.bot_mode_probe import get_bot_mode_protocol_section, local_alias_map
+        from bots.roster_probe import get_bot_mode_protocol_section, local_alias_map
+        from tools.message_agent_tool import ensure_message_agent_tool, message_agent_authorized
 
         subprocess.run([sys.executable, str(SEED), str(self.home), DOMAIN], check=True)
         meta = read_profile_meta(self.home)

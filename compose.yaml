@@ -36,7 +36,7 @@ services:
       context: .
       args:
         # Empty: the Hermes version pinned in the Dockerfile, which includes
-        # Bot Desktop. Set it to e.g. v0.23.4 for an image without it.
+        # Bot Desktop. Set it to e.g. v1.0.0 for an image without it.
         HERMES_IMAGE_TAG: ${HERMES_IMAGE_TAG:-}
     image: ${HOBCREW_BOX_IMAGE:-hermes-agent-local}
     container_name: hermes

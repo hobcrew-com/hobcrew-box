@@ -65,8 +65,10 @@ def install(root):
                  '        return current.holder == _lease.HUMAN and (current.viewer_id or "").startswith("hobcrew-")\n'
                  "\n"
                  "    async def rfb_to_ws() -> None:\n")
-    replace_once(display, '        return allowed["input"]',
-                 '        return allowed["input"] and not _hobcrew_sign_in_active()')
+    replace_once(display, "    def _may_send_input() -> bool:\n",
+                 "    def _may_send_input() -> bool:\n"
+                 "        if _hobcrew_sign_in_active():\n"
+                 "            return False\n")
     replace_once(display, "            _stamp_activity()\n            await ws.send_bytes(chunk)",
                  "            if _hobcrew_sign_in_active():\n"
                  '                await ws.close(code=4403, reason="Private browser handoff")\n'
