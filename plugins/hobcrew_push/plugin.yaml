@@ -1,0 +1,7 @@
+name: hobcrew-push
+version: 1.0.0
+description: "Deliver generic mobile alerts for approval requests in a Hob's Bot Chat."
+author: hobcrew-box
+kind: backend
+provides_hooks:
+  - on_session_prompt
