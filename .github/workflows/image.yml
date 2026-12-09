@@ -34,6 +34,7 @@ jobs:
             get.sh install.sh setup.sh pair.sh check.sh sops.sh update.sh lib/ui.sh lib/hermes.sh lib/deploy.sh lib/swap.sh \
             backup/*.sh monitor/*.sh deploy/*.sh docker/*.sh installer/*.sh
           python3 -m py_compile installer/server.py lib/hermes-batch.py
+          python3 -m unittest discover -s tests -p test_deploy.py
           python3 -m unittest discover -s tests -p test_metrics.py
           installer/sums.sh --check
           python3 -m unittest discover -s installer -p 'test_*.py'
