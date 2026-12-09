@@ -120,6 +120,7 @@ COPY --chmod=0755 docker/apps-secrets.sh /usr/local/bin/hobcrew-apps-secrets
 # loads in a newer Hermes; adapt it then.
 COPY docker/browser_handoff /opt/hermes/hobcrew_browser_handoff
 COPY plugins/hobcrew_secrets /opt/hermes/plugins/hobcrew/secrets
+COPY plugins/hobcrew_push /opt/hermes/plugins/hobcrew/push
 RUN cd /opt/hermes && home="$(mktemp -d)" \
  && HERMES_HOME="$home" HOME="$home" .venv/bin/python -W ignore -c 'from hermes_cli.plugins import discover_plugins, get_plugin_manager; discover_plugins(force=True); p = get_plugin_manager()._plugins.get("hobcrew/secrets"); assert p is not None and p.enabled and not p.error, p; from tools.registry import registry; assert registry.get_entry("hobcrew_secrets") is not None and registry.get_entry("hobcrew_browser_handoff") is not None' \
  && rm -rf "$home"
