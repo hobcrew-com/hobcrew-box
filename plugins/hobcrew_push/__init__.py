@@ -1,4 +1,4 @@
-"""Forward approval metadata from the owning Hermes profile to the HobCrew relay."""
+"""Forward generic chat activity from the owning Hermes profile to the HobCrew relay."""
 
 from __future__ import annotations
 
@@ -46,6 +46,12 @@ def _bot_profile(session_id):
         return profile if session and session.title == "Bot Chat" else None
 
 
+def _turn_client():
+    from hermes_cli.plugin_session import turn_client
+
+    return turn_client()
+
+
 def _deliver(url, key, payload):
     from hermes_cli.urllib_security import open_credentialed_url
 
@@ -65,7 +71,7 @@ def _deliver(url, key, payload):
             pass
         if attempt == 0:
             time.sleep(1)
-    logger.warning("Could not deliver the HobCrew approval notification.")
+    logger.warning("Could not deliver the HobCrew activity notification.")
 
 
 def _drain():
@@ -74,7 +80,7 @@ def _drain():
         try:
             _deliver(*job)
         except Exception:
-            logger.warning("Could not deliver the HobCrew approval notification.")
+            logger.warning("Could not deliver the HobCrew activity notification.")
         finally:
             _queue.task_done()
 
@@ -85,10 +91,10 @@ def _enqueue(url, key, payload):
         try:
             _queue.put_nowait((url, key, payload))
         except Full:
-            logger.warning("HobCrew approval notification queue is full.")
+            logger.warning("HobCrew activity notification queue is full.")
             return
         if _worker is None or not _worker.is_alive():
-            _worker = Thread(target=_drain, daemon=True, name="hobcrew-approval-push")
+            _worker = Thread(target=_drain, daemon=True, name="hobcrew-activity-push")
             _worker.start()
 
 
@@ -98,12 +104,47 @@ def register(ctx):
         return
     url, crew_id, key = config
 
-    def on_prompt(*, kind, session_id, prompt_id, **_):
-        if kind != "approval" or not session_id or not prompt_id:
-            return
+    # Only track that the turn produced a reply. Never retain the reply text.
+    replies = {}
+    replies_lock = Lock()
+
+    def queue_activity(kind, session_id, source_id):
         profile = _bot_profile(session_id)
         if profile:
-            event_id = hashlib.sha256(f"{session_id}\0{prompt_id}".encode()).hexdigest()
-            _enqueue(url, key, {"crewId": crew_id, "profile": profile, "eventId": event_id})
+            event_key = (f"{session_id}\0{source_id}" if kind == "approval"
+                         else f"{kind}\0{session_id}\0{source_id}")
+            payload = {
+                "crewId": crew_id,
+                "profile": profile,
+                "eventId": hashlib.sha256(event_key.encode()).hexdigest(),
+            }
+            if kind != "approval":
+                payload["kind"] = kind
+            _enqueue(url, key, payload)
+
+    def on_prompt(*, kind, session_id, prompt_id, **_):
+        if kind in ("approval", "clarify") and session_id and prompt_id:
+            queue_activity(kind, session_id, prompt_id)
+
+    def on_reply(*, session_id="", turn_id=None, assistant_response="", **_):
+        if (not session_id or not turn_id or not isinstance(assistant_response, str)
+                or assistant_response.strip() in ("", "[SILENT]", "NO_REPLY")):
+            return
+        client = _turn_client()
+        if not client or client.get("name") != "hobcrew":
+            return
+        with replies_lock:
+            replies[(session_id, turn_id)] = True
+            if len(replies) > 128:
+                replies.pop(next(iter(replies)))
+
+    def on_turn_end(*, session_id="", turn_id=None, completed=False,
+                    failed=False, interrupted=False, **_):
+        with replies_lock:
+            has_reply = replies.pop((session_id, turn_id), False)
+        if has_reply and completed and not (failed or interrupted):
+            queue_activity("reply", session_id, turn_id)
 
     ctx.register_hook("on_session_prompt", on_prompt)
+    ctx.register_hook("post_llm_call", on_reply)
+    ctx.register_hook("on_session_end", on_turn_end)

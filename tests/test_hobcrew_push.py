@@ -5,13 +5,13 @@ from unittest.mock import patch
 from plugins import hobcrew_push
 
 
-class ApprovalPushTest(unittest.TestCase):
+class ActivityPushTest(unittest.TestCase):
     def setUp(self):
         self.crew = "87654321-4321-4321-8321-000000000001"
         self.key = "x" * 43
         self.url = "https://hobcrew.test/push/v1/approval"
 
-    def test_only_approval_in_bot_chat_is_forwarded_without_prompt_content(self):
+    def test_prompts_are_forwarded_only_in_bot_chat_without_content(self):
         calls = {}
 
         class Context:
@@ -20,19 +20,61 @@ class ApprovalPushTest(unittest.TestCase):
 
         with (
             patch.object(hobcrew_push, "_config", return_value=(self.url, self.crew, self.key)),
-            patch.object(hobcrew_push, "_bot_profile", side_effect=[None, "researcher"]) as profile,
+            patch.object(hobcrew_push, "_bot_profile", side_effect=[None, "researcher", "researcher"]) as profile,
             patch.object(hobcrew_push, "_enqueue") as enqueue,
         ):
             hobcrew_push.register(Context())
             hook = calls["on_session_prompt"]
-            hook(kind="clarify", session_id="a", prompt_id="b")
+            hook(kind="secret", session_id="a", prompt_id="b")
             hook(kind="approval", session_id="side-chat", prompt_id="b")
             hook(kind="approval", session_id="a", prompt_id="b", params={"command": "private"})
-            self.assertEqual(profile.call_count, 2)
-            enqueue.assert_called_once_with(self.url, self.key, {
+            hook(kind="clarify", session_id="a", prompt_id="c", params={"question": "private"})
+            self.assertEqual(profile.call_count, 3)
+            self.assertEqual(enqueue.call_count, 2)
+            self.assertEqual(enqueue.call_args_list[0].args, (self.url, self.key, {
                 "crewId": self.crew,
                 "profile": "researcher",
                 "eventId": hashlib.sha256(b"a\0b").hexdigest(),
+            }))
+            self.assertEqual(enqueue.call_args_list[1].args, (self.url, self.key, {
+                "crewId": self.crew,
+                "profile": "researcher",
+                "eventId": hashlib.sha256(b"clarify\0a\0c").hexdigest(),
+                "kind": "clarify",
+            }))
+
+    def test_only_successful_hobcrew_replies_produce_generic_alerts(self):
+        hooks = {}
+
+        class Context:
+            def register_hook(self, name, callback):
+                hooks[name] = callback
+
+        with (
+            patch.object(hobcrew_push, "_config", return_value=(self.url, self.crew, self.key)),
+            patch.object(hobcrew_push, "_bot_profile", return_value="researcher"),
+            patch.object(hobcrew_push, "_turn_client", return_value={"name": "hobcrew"}) as client,
+            patch.object(hobcrew_push, "_enqueue") as enqueue,
+        ):
+            hobcrew_push.register(Context())
+            reply = hooks["post_llm_call"]
+            ended = hooks["on_session_end"]
+            reply(session_id="a", turn_id="silent", assistant_response="[SILENT]")
+            ended(session_id="a", turn_id="silent", completed=True)
+            reply(session_id="a", turn_id="failed", assistant_response="partial")
+            ended(session_id="a", turn_id="failed", completed=True, interrupted=True)
+            client.return_value = None
+            reply(session_id="a", turn_id="automation", assistant_response="private")
+            ended(session_id="a", turn_id="automation", completed=True)
+            client.return_value = {"name": "hobcrew"}
+            reply(session_id="a", turn_id="ok", assistant_response="private reply")
+            ended(session_id="a", turn_id="ok", completed=True)
+            ended(session_id="a", turn_id="ok", completed=True)
+            enqueue.assert_called_once_with(self.url, self.key, {
+                "crewId": self.crew,
+                "profile": "researcher",
+                "eventId": hashlib.sha256(b"reply\0a\0ok").hexdigest(),
+                "kind": "reply",
             })
 
     def test_configuration_rejects_non_https_and_wrong_route(self):
