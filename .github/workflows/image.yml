@@ -36,6 +36,7 @@ jobs:
           python3 -m py_compile installer/server.py lib/hermes-batch.py
           python3 -m unittest discover -s tests -p test_deploy.py
           python3 -m unittest discover -s tests -p test_metrics.py
+          python3 -m unittest discover -s tests -p test_hobcrew_push.py
           installer/sums.sh --check
           python3 -m unittest discover -s installer -p 'test_*.py'
 
