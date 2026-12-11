@@ -35,9 +35,9 @@ def install(root):
         lifecycle = root / "tools" / "browser_session_lifecycle.py"
     if not desktop.is_dir():
         desktop = root / "tools" / "bot_desktop"
-    replace_once(cloud, '    return _memo("headed", lambda: browser_cfg("headed", False, _truthy))',
+    replace_once(cloud, '    return _memo("headed", lambda: browser_cfg("headed", False, ',
                  '    from hobcrew_browser_handoff.state import origin\n'
-                 '    return _memo("headed", lambda: browser_cfg("headed", bool(origin()), _truthy))')
+                 '    return _memo("headed", lambda: browser_cfg("headed", bool(origin()), ')
     replace_once(
         lifecycle,
         "    return bool(session_info) and bs.human_holds_shared_browser(session_info)",
