@@ -108,7 +108,9 @@ jobs:
           test -x "$out/setup.sh" && test -x "$out/pair.sh"
           grep -qx "HOBCREW_BOX_IMAGE=$IMAGE:$VERSION" "$out/release.env"
           grep -qx "HOBCREW_BOX_VERSION=$VERSION" "$out/release.env"
-          grep -Eqx 'HERMES_VERSION=v[0-9]+\.[0-9]+\.[0-9]+' "$out/release.env"
+          pinned_hermes="$(sed -nE 's|^FROM nousresearch/hermes-agent:(v[0-9]+\.[0-9]+\.[0-9]+)-desktop AS pinned$|\1|p' Dockerfile)"
+          test -n "$pinned_hermes"
+          grep -Fxq "HERMES_VERSION=$pinned_hermes" "$out/release.env"
           test -x "$out/update.sh"
           # Nothing of an installation may be in a published image.
           test ! -e "$out/instance" && test ! -e "$out/.env" && test ! -e "$out/.git"
