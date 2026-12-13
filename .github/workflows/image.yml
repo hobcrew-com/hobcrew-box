@@ -35,6 +35,7 @@ jobs:
             backup/*.sh monitor/*.sh deploy/*.sh docker/*.sh installer/*.sh
           python3 -m py_compile installer/server.py lib/hermes-batch.py
           python3 -m unittest discover -s tests -p test_deploy.py
+          python3 -m unittest discover -s tests -p test_maintenance.py
           python3 -m unittest discover -s tests -p test_metrics.py
           python3 -m unittest discover -s tests -p test_hobcrew_push.py
           installer/sums.sh --check
@@ -100,6 +101,7 @@ jobs:
           out="$(mktemp -d)"
           docker run --rm --network none -v "$out:/out" --entrypoint hobcrew-box-extract "$IMAGE:$VERSION"
           for file in compose.yaml install.sh setup.sh pair.sh check.sh sops.sh update.sh lib/ui.sh lib/deploy.sh lib/swap.sh release.env \
+                      monitor/maintenance.py server/hobcrew-maintenance.service server/hobcrew-maintenance.timer server/hobcrew-journal.conf \
                       backup/hermes-backup.sh backup/sqlite-copies.py monitor/hermes-monitor.sh monitor/metrics.py server/hobcrew-metrics.service server/hobcrew-metrics.timer server/hermes-docker.service \
                       caddy/Caddyfile searxng/settings.yml plugins/hobcrew_box/provider.py \
                       instance.example/env.example docs/installation.md; do

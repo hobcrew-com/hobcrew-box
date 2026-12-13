@@ -53,11 +53,15 @@ fi
 check "data directory holds Hermes data ($DATA_DIR)" test -f "$DATA_DIR/.hermes/config.yaml"
 for path in / "$DATA_DIR"; do
   used="$(df --output=pcent "$path" | tail -n1 | tr -dc 0-9)"
-  if [ "${used:-100}" -lt 85 ]; then ok "disk $path ${used}% full"; else fail "disk $path ${used}% full"; fi
+  if [ -z "$used" ]; then fail "disk $path usage unknown"
+  elif [ "$used" -ge 90 ]; then fail "critical: disk $path ${used}% full"
+  elif [ "$used" -ge 85 ]; then fail "disk $path ${used}% full"
+  else ok "disk $path ${used}% full"; fi
 done
 
 # ── Services ─────────────────────────────────────────────────────────────────
 check "hermes-docker.service is active" systemctl is-active --quiet hermes-docker.service
+check "hobcrew-maintenance.timer is active" systemctl is-active --quiet hobcrew-maintenance.timer
 check "hermes-backup.timer is active"   systemctl is-active --quiet hermes-backup.timer
 for name in hermes hermes-caddy; do
   state="$(docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null || echo missing)"

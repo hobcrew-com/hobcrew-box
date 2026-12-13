@@ -55,6 +55,9 @@ if [ "${1:-}" = --record-systemd-result ]; then
   exit 0
 fi
 
+# Wait for housekeeping, including an update's disk preflight.
+exec 8>/run/hobcrew-maintenance.lock
+flock -w 450 8
 REPO="$DEST/restic-repo"
 PASSWORD_FILE="$DEST/restic-password"   # only used before the encrypted secrets existed
 KEY_FILE="$(env_get SOPS_AGE_KEY_FILE)"
