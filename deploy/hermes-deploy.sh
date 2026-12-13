@@ -26,6 +26,8 @@ env_get() { [ -f "$REPO_DIR/.env" ] && sed -n "s/^$1=//p" "$REPO_DIR/.env" | tai
 # shellcheck source=lib/deploy.sh
 . "$REPO_DIR/lib/deploy.sh"
 
+exec 9>/run/hobcrew-box-update.lock || exit 1
+flock -n 9 || exit 0
 STATE_DIR=/var/lib/hermes-deploy
 FAILED="$STATE_DIR/failed-commit"   # do not retry this one
 DEPLOYING=/run/hermes-deploying     # tells the monitor to stay quiet

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check HobCrew disk space every six hours
+
+[Timer]
+OnActiveSec=15min
+OnUnitActiveSec=6h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

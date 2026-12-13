@@ -1,0 +1,16 @@
+[Unit]
+Description=Check disk space and clean unused build cache
+After=docker.service
+RequiresMountsFor=@DATA_DIR@
+OnFailure=hermes-monitor.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 "@REPO_DIR@/monitor/maintenance.py" "@DATA_DIR@" scheduled
+SuccessExitStatus=75
+TimeoutStartSec=7min
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077

@@ -162,10 +162,20 @@ main() {
   host="$(hostname)"
   log "updating HobCrew Box $from to $to"
 
-  # ── 1. Image (nothing changes on the server until it is here) ─────────────
+  local data phase=pull
+  data="$(env_get HERMES_DATA_DIR)"
+  disk_check() {
+    python3 "$REPO_DIR/monitor/maintenance.py" "${data:-/home/hermes}" "$1" >&2 ||
+      finish 1 failed "disk check failed or backup active ($1); current release unchanged"
+  }
+  docker image inspect "$new" >/dev/null 2>&1 && phase=cached
+  disk_check "$phase"
+  # ── 1. Image ────────────────────────────────────────────────────────────
   docker pull --quiet "$new" >/dev/null || finish 1 failed "could not pull $new; nothing was changed"
   # The previous image stays until the new one passed: it is the way back.
   docker image inspect "$current" >/dev/null 2>&1 || docker pull --quiet "$current" >/dev/null 2>&1 || true
+
+  disk_check verify
 
   # ── 2. Backup ─────────────────────────────────────────────────────────────
   if [ "$backup" -eq 1 ]; then
@@ -178,6 +188,7 @@ main() {
   touch "$DEPLOYING"
   trap 'rm -f "$DEPLOYING"' EXIT
   wait_for_quiet_moment
+  disk_check verify
 
   # ── 4. Files, units and restart ───────────────────────────────────────────
   # put_release <image>: its files over the installation's, the pin in

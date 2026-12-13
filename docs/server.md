@@ -377,3 +377,31 @@ into the page, and the Webapp picks a change up on the next page load.
 - The selectors follow the Webapp of the pinned Hermes version. After
   [upgrading Hermes](installation.md#releasing-a-new-version), open the Webapp on a phone
   and check that the controls are still large.
+
+## Disk maintenance
+
+On a dedicated Box host, `hobcrew-maintenance.timer` runs after 15 minutes
+and then every six hours, with up to five minutes of jitter. To request a check
+manually, run `systemctl start hobcrew-maintenance.service`. Inspect the journal
+with `journalctl -u hobcrew-maintenance`. Exit status 75 means the check yielded
+to an update, deployment or backup. A backup waits for a running cleanup.
+
+The highest usage on the system, Docker, containerd and data filesystems sets
+the policy. At 70% the service prunes unused Docker build cache older than
+48 hours. At 80% it prunes all unused build cache and runs `apt-get clean`.
+These caches are host-wide. The service never prunes images, volumes, user
+files or backups. The last report in `/var/lib/hobcrew-maintenance/last.json`
+records the UTC time, net bytes freed, final peak usage and cleanup errors.
+Concurrent disk activity can affect the byte count.
+
+`update.sh` checks before pulling, after pulling and before applying the
+release. An uncached target requires a 9 GiB reserve on the Docker filesystem.
+Below that reserve the updater tries the full cache cleanup first. All checked
+filesystems must retain at least 3 GiB free and stay below 85% usage. If the
+check fails, the current stack keeps running. These checks apply once the
+new updater is installed. The existing monitor reports system and data disk
+pressure at 85% and identifies it as critical at 90%.
+
+Installation sets a host-wide journald target of 300M for persistent and
+runtime logs through `/etc/systemd/journald.conf.d/60-hobcrew.conf`. Each
+Box Compose service rotates three 20m log files.

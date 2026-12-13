@@ -363,6 +363,13 @@ install_unit() {  # <template> <target>
   fi
   rm -f "$rendered"
 }
+journal=/etc/systemd/journald.conf.d/60-hobcrew.conf
+if ! cmp -s server/hobcrew-journal.conf "$journal"; then
+  install -D -m 644 server/hobcrew-journal.conf "$journal"
+  systemctl restart systemd-journald.service
+fi
+install_unit server/hobcrew-maintenance.service /etc/systemd/system/hobcrew-maintenance.service
+install_unit server/hobcrew-maintenance.timer /etc/systemd/system/hobcrew-maintenance.timer
 install_unit server/hermes-docker.service  /etc/systemd/system/hermes-docker.service
 install_unit server/hermes-backup.service  /etc/systemd/system/hermes-backup.service
 install_unit server/hermes-backup.timer    /etc/systemd/system/hermes-backup.timer
@@ -375,6 +382,7 @@ install_unit server/hermes-deploy.timer    /etc/systemd/system/hermes-deploy.tim
 install_unit server/docker-volume.conf     /etc/systemd/system/docker.service.d/hermes-volume.conf
 if [ "$units_changed" -eq 1 ]; then systemctl daemon-reload; else note "already up to date"; fi
 systemctl enable --quiet hermes-docker.service hermes-backup.timer hermes-monitor.timer
+systemctl enable --quiet --now hobcrew-maintenance.timer
 systemctl start hermes-backup.timer hermes-monitor.timer
 if [ -n "${SETUP_METRICS_URL:-}${SETUP_METRICS_KEY:-}" ]; then
   python3 monitor/metrics.py --configure
