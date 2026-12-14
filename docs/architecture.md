@@ -48,3 +48,14 @@ The **image** job checks the packaged installer, runs the backup and
 restore tests with restic, and builds and checks the distributable image
 before publishing. Require both GitHub Actions checks on master. Keep
 the standalone job free of deployment credentials and package write access.
+
+## Optional release checks
+
+The managed release service can dispatch Box release checks on master.
+The quick check authenticates BOX_PR_TOKEN and reads repository metadata,
+the Dockerfile and pull requests. It does not prove a write would succeed.
+The full check also runs the standalone installation, exercises the release
+script with simulated GitHub writes and builds and tests the current commit.
+It has no package write grant, never passes the bot token to the build,
+and does not create a tag, release, snapshot or crew. A new upstream release
+is not required. No installation depends on this workflow.

@@ -29,3 +29,66 @@ class ReleaseTests(unittest.TestCase):
                     validate(pr, "head", "branch", "base")
             else:
                 validate(pr, "head", "branch", "base")
+
+    def test_prepare_through_tag_with_no_external_writes(self):
+        import base64
+        import io
+        import os
+        import tempfile
+        from pathlib import Path
+        from deploy.box_release import main
+
+        source = Path("Dockerfile").read_text()
+        # The candidate is synthetic. No upstream release needs to be pending.
+        head = "b" * 40
+        candidate = "9999999.0.0"
+        branch = "automation/hermes-" + candidate + "-box-1.0.1"
+        files = {"base": source}
+        writes = []
+
+        def github(path, method="GET", **body):
+            if method != "GET":
+                writes.append((method, path))
+            if path == "releases/latest":
+                return dict(tag_name="v1.0.0")
+            if path == "git/ref/heads/master":
+                return dict(object=dict(sha="base"))
+            if path.startswith("contents/") and method == "GET":
+                data = files[path.split("=", 1)[1]].encode()
+                return dict(content=base64.b64encode(data).decode(), sha="blob")
+            if path.startswith(("git/matching-refs/", "pulls?")):
+                return []
+            if path == "git/refs":
+                if body["ref"] == "refs/heads/" + branch:
+                    files[branch] = files[body["sha"]]
+                else:
+                    self.assertEqual(body, dict(ref="refs/tags/v1.0.1", sha="merge"))
+                return {}
+            if path == "contents/Dockerfile":
+                files[head] = base64.b64decode(body["content"]).decode()
+                return {}
+            if path == "pulls":
+                return dict(number=7)
+            if path == "pulls/7":
+                return dict(base=dict(ref="master", sha="base"), head=dict(repo=dict(full_name=REPO),
+                            ref=branch, sha=head), state="open", draft=False, changed_files=1)
+            if path.startswith("commits/"):
+                return dict(parents=[dict(sha="base")])
+            if path.startswith("actions/workflows/"):
+                return dict(workflow_runs=[dict(head_sha=head, conclusion="success")])
+            if path == "pulls/7/merge":
+                files["merge"] = files[body["sha"]]
+                return dict(merged=True, sha="merge")
+            self.fail(path)
+
+        with tempfile.TemporaryDirectory() as tmp, patch("deploy.box_release.api", github), \
+                patch("urllib.request.urlopen", side_effect=lambda *a, **k: io.BytesIO(b'{"digest":"test"}')), \
+                patch("subprocess.check_output", side_effect=AssertionError("unexpected external command")), \
+                patch.dict(os.environ, HERMES=candidate, BOX="1.0.1", DESKTOP="test", MODE="prepare",
+                           GITHUB_OUTPUT=tmp + "/out", HEAD_SHA=head, PR_NUMBER="7"):
+            main()
+            os.environ["MODE"] = "publish"
+            main()
+            self.assertEqual(Path(tmp + "/out").read_text(), "revision=merge\n")
+        self.assertEqual(writes, [("POST", "git/refs"), ("PUT", "contents/Dockerfile"), ("POST", "pulls"),
+                                  ("PUT", "pulls/7/merge"), ("POST", "git/refs")])
