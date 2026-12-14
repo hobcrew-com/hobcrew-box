@@ -26,12 +26,18 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY" --jq '.permissions.push' | grep -Fx true
           gh api "repos/$GITHUB_REPOSITORY/contents/Dockerfile?ref=master" --silent
           gh api "repos/$GITHUB_REPOSITORY/pulls?per_page=1" --silent
-  rehearsal:
-    needs: access
+  standalone:
     if: inputs.full
-    uses: ./.github/workflows/image.yml
+    uses: ./.github/workflows/standalone.yml
     with:
       revision: ${{ github.sha }}
-      box: ''
-      desktop: ''
-      rehearsal: true
+  rehearsal:
+    needs: standalone
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/build-box

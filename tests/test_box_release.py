@@ -92,3 +92,19 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(Path(tmp + "/out").read_text(), "revision=merge\n")
         self.assertEqual(writes, [("POST", "git/refs"), ("PUT", "contents/Dockerfile"), ("POST", "pulls"),
                                   ("PUT", "pulls/7/merge"), ("POST", "git/refs")])
+
+    def test_rehearsal_is_read_only_and_shares_the_image_tests(self):
+        from pathlib import Path
+        workflows = Path(".github/workflows")
+        check = (workflows / "box-check.yml").read_text()
+        standalone = (workflows / "standalone.yml").read_text()
+        build = Path(".github/actions/build-box/action.yml").read_text()
+        image = (workflows / "image.yml").read_text()
+        for source in [check, standalone, build]:
+            for forbidden in ["packages: write", "docker push", "gh release create", "workflows/image.yml"]:
+                self.assertNotIn(forbidden, source)
+        for source in [check, image]:
+            self.assertIn("uses: ./.github/actions/build-box", source)
+            self.assertIn("uses: ./.github/workflows/standalone.yml", source)
+        self.assertIn("docker push", image)
+        self.assertNotIn("secrets.", build)
