@@ -1,4 +1,4 @@
-"""hobcrew-secrets: the app passwords and tokens a customer gave their Hobs on hobcrew.com.
+"""hobcrew-secrets: app passwords and tokens stored on this server.
 
 They reach the server encrypted (instance/secrets/apps/apps.enc.yaml, SOPS + age) and are
 decrypted into memory by docker/apps-secrets.sh. This plugin hands them out without putting them
@@ -148,11 +148,11 @@ def _login_backend():
 SCHEMA = {
     "name": "hobcrew_secrets",
     "description": (
-        "Passwords, tokens and sign-ins the customer gave you on hobcrew.com. action=list shows what "
+        "App credentials configured on this server. action=list shows what "
         "exists: variables (already set in the environment of every command you run, use them as "
         "$NAME and never print them) and sign-ins (fill them with browser_vault, handle "
-        "'hobcrew:<id>'). Values are never shown. action=request returns a link where the customer "
-        "adds a missing one: send them the link and never ask for a password or token in the chat."
+        "'hobcrew:<id>'). Values are never shown. action=request returns instructions for adding a missing one, "
+        "including a link when configured. Never ask for a password or token in chat."
     ),
     "parameters": {
         "type": "object",
@@ -175,8 +175,8 @@ def _tool(args: dict, **_kwargs) -> str:
         blocked = blocked_names(store.meta["env"])
         return json.dumps({
             "variables": [{"name": n, "description": m.get("description") or ""}
-                          | ({"in_commands": False, "note": "Hermes keeps this name out of commands; ask the "
-                              "customer to rename it on hobcrew.com"} if n in blocked else {})
+                          | ({"in_commands": False, "note": "Hermes keeps this name out of commands. Ask the "
+                              "owner to rename it in the app credentials"} if n in blocked else {})
                           for n, m in sorted(store.meta["env"].items())],
             "sign_ins": [{"handle": f"{BACKEND}:{i}", "label": m.get("label"), "origin": m.get("origin"),
                           "username": m.get("username")} for i, m in sorted(store.meta["logins"].items())],
@@ -184,8 +184,9 @@ def _tool(args: dict, **_kwargs) -> str:
     if action == "request":
         url = store.meta.get("request_url") or os.environ.get("HOBCREW_SECRETS_URL")
         if not url:
-            return json.dumps({"message": "Ask the customer to add it on hobcrew.com, in this crew's "
-                                          "'Passwords and keys'. Never ask for the value in the chat."})
+            return json.dumps({"message": "Ask the server owner to add the credential with SOPS in "
+                                          "instance/secrets/apps/apps.enc.yaml and reload the app credentials "
+                                          "as described in docs/secrets.md. Never ask for the value in chat."})
         query = {k: str(args[k])[:200] for k in ("name", "kind", "description", "origin") if args.get(k)}
         link = url + ("&" if "?" in url else "?") + urlencode(query) if query else url
         return json.dumps({"link": link, "message": "Send this link to the customer. They enter the value "
@@ -253,8 +254,8 @@ def register(ctx) -> None:
                       description=handoff.SCHEMA["description"], emoji="🌐")
     ctx.register_system_prompt_section(
         "hobcrew.secrets",
-        "Passwords, tokens and sign-ins for apps come from the customer through hobcrew.com, never "
-        "through the chat. Use the hobcrew_secrets tool to see which exist and to get a link for a "
-        "missing one. Variables are set in the environment of your commands ($NAME); do not print, "
+        "App credentials come from the owner through secure settings on this server, never "
+        "through the chat. Use the hobcrew_secrets tool to see which exist and how to add a "
+        "missing one. Variables are available to your commands as $NAME. Never print, "
         "copy or write their values anywhere.",
     )

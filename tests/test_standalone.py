@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from plugins import hobcrew_push
+from plugins import hobcrew_push, hobcrew_secrets
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,6 +22,19 @@ class StandaloneTest(unittest.TestCase):
                 hobcrew_push.register(context)
                 context.register_hook.assert_not_called()
                 enqueue.assert_not_called()
+
+    def test_secret_requests_use_local_instructions_unless_a_link_is_configured(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {}, clear=True), patch.object(
+            hobcrew_secrets, "store", hobcrew_secrets.Store(tmp + "/absent")
+        ):
+            request = {"action": "request", "name": "APP_TOKEN"}
+            local = json.loads(hobcrew_secrets._tool(request))
+            self.assertNotIn("link", local)
+            self.assertIn("instance/secrets/apps/apps.enc.yaml", local["message"])
+            self.assertNotIn("hobcrew.com", hobcrew_secrets.SCHEMA["description"] + local["message"])
+            os.environ["HOBCREW_SECRETS_URL"] = "https://owner.example.test/secrets"
+            managed = json.loads(hobcrew_secrets._tool(request))
+            self.assertEqual(managed["link"], "https://owner.example.test/secrets?name=APP_TOKEN")
 
     def test_local_compose_defaults(self):
         raw = subprocess.check_output(
