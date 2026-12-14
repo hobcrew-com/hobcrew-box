@@ -13,6 +13,20 @@ Rather not run a server yourself? [HobCrew](https://hobcrew.com) sets up
 HobCrew Box for you and keeps it running: the server, the domain, updates and
 backups included.
 
+## Self-hosting guarantee
+
+You can install, run, update, back up and restore Box on your own server
+without a HobCrew account, subscription or connection to hobcrew.com.
+Choose your own model provider. Host metrics and the HobCrew push relay
+stay off unless you configure them.
+
+The standard installer downloads public files from GitHub and images from
+container registries. You can also [build from source](docs/installation.md#installing-from-git).
+Keep copies of your configuration, encryption key and backups. For recovery
+without the public repositories, keep the source and required images too.
+
+[How we test self-hosting](docs/architecture.md)
+
 ## What you need
 
 - A Linux server (x86_64, with systemd) and root on it.
