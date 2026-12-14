@@ -54,16 +54,22 @@ printf '%s\n' '{"provider":"openrouter","model":"test/standalone","api_key":"fix
   INSTALL_DIR="$PWD" bash installer/steps.sh model
 grep -Fq 'test/standalone' /home/hermes/.hermes/config.yaml
 grep -Fq 'fixture-only' /home/hermes/.hermes/.env
-ready=false
+# Ask for a document like a browser. Follow HTTPS redirects only on this
+# local test server, including a redirect to the sign-in page.
 for attempt in {1..60}; do
-  if curl -fsS --noproxy '*' --cacert "$work/cert" --resolve "$domain:443:127.0.0.1" \
-    --max-time 5 "https://$domain/" -o "$work/page" 2>/dev/null && grep -iq '<html' "$work/page"; then
-    ready=true
-    break
-  fi
+  response=$(curl -sS --noproxy '*' --cacert "$work/cert" --connect-to '::127.0.0.1:443' \
+    -L --proto-redir '=https' --max-redirs 4 -H 'Accept: text/html' --max-time 5 \
+    -w '%{http_code} %{content_type} %{size_download} bytes, %{num_redirects} redirects' \
+    "https://$domain/" -o "$work/page" 2>"$work/error") || response="request failed"
+  echo "Webapp after restart ($attempt) $response"
+  if [[ "$response" = "200 text/html"* && -s "$work/page" ]]; then break; fi
   sleep 3
 done
-[[ "$ready" = true ]]
+if [[ "$response" != "200 text/html"* || ! -s "$work/page" ]]; then
+  cat "$work/error" >&2
+  ./check.sh
+  exit 1
+fi
 kill -0 "$resolver"
 if tail -c "+$((offset + 1))" "$work/dns" | grep -Ei 'query\[[^]]+\] ([^. ]+\.)*hobcrew\.com ' >/dev/null; then
   echo "A standalone installation attempted to contact HobCrew" >&2
