@@ -108,3 +108,4 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn("uses: ./.github/workflows/standalone.yml", source)
         self.assertIn("docker push", image)
         self.assertNotIn("secrets.", build)
+        self.assertEqual(build.count("      shell: bash"), build.count("      run: "))
