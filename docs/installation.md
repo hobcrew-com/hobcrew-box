@@ -404,3 +404,19 @@ git tag v1.2.3 && git push origin v1.2.3
 
 CI publishes `ghcr.io/hobcrew-com/hobcrew-box:1.2.3` and moves `:1.2` and `:1`.
 A tag with a suffix (`v1.2.3-rc.1`) publishes only itself.
+
+### Managed Hermes releases
+
+The optional Box release workflow runs on master through workflow_dispatch.
+Use a repository-scoped BOX_PR_TOKEN secret with Contents and Pull requests
+read/write for the preparation step. A separate caller needs only Actions
+read/write and read access to repository metadata, contents and pull requests.
+Do not place Hetzner credentials in this repository.
+
+Preparation creates a single Dockerfile update on a deterministic branch.
+The Image check must pass for that exact head. After operator approval,
+publication checks the revision, base, desktop digest and diff again, merges
+and tags it, then calls the Image workflow directly and records the digest
+in a GitHub release. Standard manual tag builds still work. Do not retry
+a partial publication blindly. Check the branch, tag, image and release
+before recovery. A changed base or artifact requires fresh review.

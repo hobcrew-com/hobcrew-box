@@ -1,0 +1,76 @@
+name: Box release
+run-name: "${{ inputs.mode }} Box ${{ inputs.box }} for Hermes ${{ inputs.hermes }}"
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [prepare, publish]
+        required: true
+      hermes: {type: string, required: true}
+      box: {type: string, required: true}
+      desktop: {type: string, required: true}
+      pr: {type: string, required: false}
+      head: {type: string, required: false}
+permissions: {}
+concurrency:
+  group: box-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/master' && github.repository == 'hobcrew-com/hobcrew-box'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+    outputs:
+      revision: ${{ steps.change.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: change
+        env:
+          GH_TOKEN: ${{ inputs.mode == 'prepare' && secrets.BOX_PR_TOKEN || github.token }}
+          HAS_BOT: ${{ secrets.BOX_PR_TOKEN != '' }}
+          MODE: ${{ inputs.mode }}
+          HERMES: ${{ inputs.hermes }}
+          BOX: ${{ inputs.box }}
+          DESKTOP: ${{ inputs.desktop }}
+          PR_NUMBER: ${{ inputs.pr }}
+          HEAD_SHA: ${{ inputs.head }}
+        run: |
+          if [[ "$MODE" == prepare && "$HAS_BOT" != true ]]; then echo "Missing BOX_PR_TOKEN"; exit 1; fi
+          python3 deploy/box_release.py
+  image:
+    needs: release
+    if: inputs.mode == 'publish'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image.yml
+    with:
+      revision: ${{ needs.release.outputs.revision }}
+      box: ${{ inputs.box }}
+      desktop: ${{ inputs.desktop }}
+  notes:
+    needs: [release, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          BOX: ${{ inputs.box }}
+          HERMES: ${{ inputs.hermes }}
+          HEAD_SHA: ${{ inputs.head }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+          REVISION: ${{ needs.release.outputs.revision }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          gh release create "v$BOX" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "HobCrew Box v$BOX" --notes "Hermes Agent v$HERMES
+          Approved-Head: $HEAD_SHA
+          Revision: $REVISION
+          Digest: $DIGEST"
