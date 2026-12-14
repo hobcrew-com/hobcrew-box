@@ -20,7 +20,30 @@ permissions:
   contents: read
 
 jobs:
+  standalone:
+    name: Standalone compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check standalone defaults and registry updates without network access
+        run: |
+          sudo unshare --net python3 -m unittest discover -s tests -p test_standalone.py -v
+      - name: Install from source and verify the Webapp on a clean server
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -y -qq install dnsmasq-base
+          sudo mkdir /opt/hobcrew-box
+          git archive HEAD | sudo tar -x -C /opt/hobcrew-box
+          cd /opt/hobcrew-box
+          sudo env -i PATH="$PATH" HOME=/root RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" bash tests/standalone-vm.sh
+
   image:
+    needs: standalone
     runs-on: ubuntu-latest
     permissions:
       contents: read

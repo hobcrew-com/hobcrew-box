@@ -131,8 +131,16 @@ does not see them:
 - Every value is replaced by `[secret:NAME]` in terminal output and tool
   results, including values removed since the container started.
 - The tool `hobcrew_secrets` lists the names (never the values) and returns
-  the `request_url` link for a missing one, so the customer never types a
-  password into the chat.
+  the configured `request_url` link for a missing one. Without that URL it
+  directs the owner to this local procedure. Never paste passwords into chat.
+
+On a self-hosted server, use the following commands as root from the Box
+directory. Set the path to your own age key if you changed the default.
+
+```sh
+SOPS_AGE_KEY_FILE=/etc/hermes/credentials/age.key ./sops.sh secrets/apps/apps.enc.yaml
+docker exec hermes hobcrew-apps-secrets
+```
 
 A sign-in is used only by a profile whose `config.yaml` has
 `vault: {hobcrew: {enabled: true}}`; hobcrew.com sets it when it delivers a
