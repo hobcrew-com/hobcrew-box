@@ -1,0 +1,18 @@
+name: Standalone installation
+description: Test the standalone Box on a disposable Ubuntu runner
+runs:
+  using: composite
+  steps:
+    - name: Check standalone defaults and registry updates without network access
+      shell: bash
+      run: |
+        sudo unshare --net python3 -m unittest discover -s tests -p test_standalone.py -v
+    - name: Install from source and verify the Webapp on a clean server
+      shell: bash
+      run: |
+        sudo apt-get -qq update
+        sudo apt-get -y -qq install dnsmasq-base
+        sudo mkdir /opt/hobcrew-box
+        git archive HEAD | sudo tar -x -C /opt/hobcrew-box
+        cd /opt/hobcrew-box
+        sudo env -i PATH="$PATH" HOME=/root RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" bash tests/standalone-vm.sh

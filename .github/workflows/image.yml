@@ -30,9 +30,17 @@ permissions:
 
 jobs:
   standalone:
-    uses: ./.github/workflows/standalone.yml
-    with:
-      revision: ${{ inputs.revision || github.sha }}
+    name: Standalone compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/standalone
 
   image:
     needs: standalone

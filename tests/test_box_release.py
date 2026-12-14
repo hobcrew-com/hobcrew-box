@@ -97,7 +97,7 @@ class ReleaseTests(unittest.TestCase):
         from pathlib import Path
         workflows = Path(".github/workflows")
         check = (workflows / "box-check.yml").read_text()
-        standalone = (workflows / "standalone.yml").read_text()
+        standalone = Path(".github/actions/standalone/action.yml").read_text()
         build = Path(".github/actions/build-box/action.yml").read_text()
         image = (workflows / "image.yml").read_text()
         for source in [check, standalone, build]:
@@ -105,7 +105,11 @@ class ReleaseTests(unittest.TestCase):
                 self.assertNotIn(forbidden, source)
         for source in [check, image]:
             self.assertIn("uses: ./.github/actions/build-box", source)
-            self.assertIn("uses: ./.github/workflows/standalone.yml", source)
+            self.assertIn("uses: ./.github/actions/standalone", source)
+        # A reusable workflow prefixes its job name and breaks the required check.
+        self.assertIn("  standalone:\n    name: Standalone compatibility\n", image)
+        self.assertIn("tests/standalone-vm.sh", standalone)
+        self.assertEqual(standalone.count("      shell: bash"), standalone.count("      run: "))
         self.assertIn("docker push", image)
         self.assertNotIn("secrets.", build)
         self.assertEqual(build.count("      shell: bash"), build.count("      run: "))
