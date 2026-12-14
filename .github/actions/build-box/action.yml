@@ -1,0 +1,133 @@
+name: Build and verify Box
+description: Test the scripts, build a local image and verify its installation files
+inputs:
+  box:
+    description: Optional version to publish
+    default: ''
+  desktop:
+    description: Expected upstream digest for a managed release
+    default: ''
+outputs:
+  image:
+    description: Local image name
+    value: ${{ steps.name.outputs.image }}
+  version:
+    description: Local image tag
+    value: ${{ steps.name.outputs.version }}
+runs:
+  using: composite
+  steps:
+    - name: Check the scripts
+      shell: bash
+      run: |
+        shellcheck --severity=error \
+          get.sh install.sh setup.sh pair.sh check.sh sops.sh update.sh lib/ui.sh lib/hermes.sh lib/deploy.sh lib/swap.sh \
+          backup/*.sh monitor/*.sh deploy/*.sh docker/*.sh installer/*.sh
+        python3 -m py_compile installer/server.py lib/hermes-batch.py
+        python3 -m unittest discover -s tests -p test_deploy.py
+        python3 -m unittest discover -s tests -p test_box_release.py
+        python3 -m unittest discover -s tests -p test_maintenance.py
+        python3 -m unittest discover -s tests -p test_metrics.py
+        python3 -m unittest discover -s tests -p test_hobcrew_push.py
+        installer/sums.sh --check
+        python3 -m unittest discover -s installer -p 'test_*.py'
+
+    - name: Test backup and restore with restic
+      # Match the backup service's UID so it can also clean up restored files.
+      shell: bash
+      run: sudo env HOBCREW_TEST_RESTIC=1 python3 -m unittest discover -s tests -p test_backup.py -v
+
+    - name: Name and version
+      id: name
+      env:
+        AUTO_BOX: ${{ inputs.box }}
+        DESKTOP: ${{ inputs.desktop }}
+      shell: bash
+      run: |
+        image="ghcr.io/${GITHUB_REPOSITORY,,}"
+        if [ -n "$AUTO_BOX" ]; then
+          version="$AUTO_BOX"
+          pin=$(awk '/^FROM nousresearch\/hermes-agent:.* AS pinned$/ {print $2}' Dockerfile)
+          test "$(docker buildx imagetools inspect "$pin" --format '{{.Manifest.Digest}}')" = "$DESKTOP"
+        elif [ "$GITHUB_REF_TYPE" = tag ]; then
+          version="${GITHUB_REF_NAME#v}"
+        else
+          version="0.0.0-dev.${GITHUB_SHA::12}"
+        fi
+        echo "image=$image" >> "$GITHUB_OUTPUT"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    - name: Build
+      env:
+        IMAGE: ${{ steps.name.outputs.image }}
+        VERSION: ${{ steps.name.outputs.version }}
+      shell: bash
+      run: |
+        docker build \
+          --build-arg "HOBCREW_BOX_IMAGE=$IMAGE:$VERSION" \
+          --label "org.opencontainers.image.version=$VERSION" \
+          --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+          -t "$IMAGE:$VERSION" .
+
+    - name: Test the image
+      env:
+        IMAGE: ${{ steps.name.outputs.image }}
+        VERSION: ${{ steps.name.outputs.version }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        # The tools the scripts run from the image.
+        docker run --rm --network none -e SOPS_DISABLE_VERSION_CHECK=1 --entrypoint sops "$IMAGE:$VERSION" --version
+        docker run --rm --network none --entrypoint age-keygen "$IMAGE:$VERSION" --version
+        docker run --rm --network none --entrypoint himalaya "$IMAGE:$VERSION" --version
+        docker run --rm --network none --entrypoint /opt/hermes/bin/hermes "$IMAGE:$VERSION" --version
+        # pair.sh draws its QR code with the library Hermes ships.
+        docker run --rm --network none --entrypoint /opt/hermes/.venv/bin/python "$IMAGE:$VERSION" -c 'import qrcode; qrcode.QRCode().get_matrix'
+        # Bot Desktop: the packages for a bot's screen are in the image. The
+        # command exits 1 while no screen is running, so only its report counts.
+        screen="$(docker run --rm --init --network none --user hermes \
+          -e HOME=/tmp/hermes-check -e HERMES_HOME=/tmp/hermes-check \
+          --entrypoint /opt/hermes/bin/hermes "$IMAGE:$VERSION" computer-use screen status || true)"
+        grep -F ']: installed' <<< "$screen"
+
+        # Exercise the installed handoff, its browser viewer and the first bot.
+        for pattern in 'test_*browser*.py' test_first_bot.py; do
+          docker run --rm --init --network none --user hermes --workdir /opt/hermes \
+            --mount "type=bind,source=$PWD/tests,target=/test,readonly" \
+            -e HOME=/tmp/hermes-test -e HERMES_HOME=/tmp/hermes-test \
+            -e PYTHONPATH=/opt/hermes -e HOBCREW_TEST_BROWSER=1 --entrypoint /opt/hermes/.venv/bin/python \
+            "$IMAGE:$VERSION" -m unittest discover -s /test -p "$pattern" -v
+        done
+
+        # What an installation gets out of it.
+        out="$(mktemp -d)"
+        docker run --rm --network none -v "$out:/out" --entrypoint hobcrew-box-extract "$IMAGE:$VERSION"
+        for file in compose.yaml install.sh setup.sh pair.sh check.sh sops.sh update.sh lib/ui.sh lib/deploy.sh lib/swap.sh release.env \
+                    monitor/maintenance.py server/hobcrew-maintenance.service server/hobcrew-maintenance.timer server/hobcrew-journal.conf \
+                    backup/hermes-backup.sh backup/sqlite-copies.py monitor/hermes-monitor.sh monitor/metrics.py server/hobcrew-metrics.service server/hobcrew-metrics.timer server/hermes-docker.service \
+                    caddy/Caddyfile searxng/settings.yml plugins/hobcrew_box/provider.py \
+                    instance.example/env.example docs/installation.md; do
+          test -s "$out/$file" || { echo "missing in the image: $file"; exit 1; }
+        done
+        test -x "$out/setup.sh" && test -x "$out/pair.sh"
+        grep -qx "HOBCREW_BOX_IMAGE=$IMAGE:$VERSION" "$out/release.env"
+        grep -qx "HOBCREW_BOX_VERSION=$VERSION" "$out/release.env"
+        pinned_hermes="$(sed -nE 's|^FROM nousresearch/hermes-agent:(v[0-9]+\.[0-9]+\.[0-9]+)-desktop AS pinned$|\1|p' Dockerfile)"
+        test -n "$pinned_hermes"
+        grep -Fxq "HERMES_VERSION=$pinned_hermes" "$out/release.env"
+        test -x "$out/update.sh"
+        # Nothing of an installation may be in a published image.
+        test ! -e "$out/instance" && test ! -e "$out/.env" && test ! -e "$out/.git"
+
+        # compose.yaml accepts the extracted files and runs the published image.
+        printf 'HERMES_DOMAIN=agent.example.com\n' | sudo tee "$out/.env" >/dev/null
+        (cd "$out" && HOBCREW_BOX_IMAGE="$IMAGE:$VERSION" docker compose config) | grep -q "image: $IMAGE:$VERSION"
+        # Every file or directory compose.yaml mounts from the installation
+        # is in the image (instance/ excepted). Docker would make a missing
+        # one an empty directory on the server.
+        (cd "$out" && HOBCREW_BOX_IMAGE="$IMAGE:$VERSION" docker compose config --format json) |
+          jq -r '.services[].volumes[]? | select(.type == "bind") | .source' |
+          while read -r source; do
+            case "$source" in "$out"/instance/*) continue ;; "$out"/*) ;; *) continue ;; esac
+            test -e "$source" || { echo "compose.yaml mounts ${source#"$out"/}, which is not in the image"; exit 1; }
+          done
