@@ -1,0 +1,37 @@
+name: Box release checks
+on:
+  workflow_dispatch:
+    inputs:
+      full:
+        type: boolean
+        description: Rehearse the release and build the current Box without publishing
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  access:
+    if: github.repository == 'hobcrew-com/hobcrew-box' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Authenticate the PR bot and read the release inputs
+        env:
+          GH_TOKEN: ${{ secrets.BOX_PR_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          gh api user --silent
+          gh api "repos/$GITHUB_REPOSITORY" --jq '.permissions.push' | grep -Fx true
+          gh api "repos/$GITHUB_REPOSITORY/contents/Dockerfile?ref=master" --silent
+          gh api "repos/$GITHUB_REPOSITORY/pulls?per_page=1" --silent
+  rehearsal:
+    needs: access
+    if: inputs.full
+    uses: ./.github/workflows/image.yml
+    with:
+      revision: ${{ github.sha }}
+      box: ''
+      desktop: ''
+      rehearsal: true

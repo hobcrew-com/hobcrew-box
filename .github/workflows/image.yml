@@ -14,6 +14,7 @@ name: Image
 on:
   workflow_call:
     inputs:
+      rehearsal: {type: boolean, default: false}
       revision: {type: string, required: true}
       box: {type: string, required: true}
       desktop: {type: string, required: true}
@@ -177,7 +178,7 @@ jobs:
 
       - name: Publish
         id: publish
-        if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.revision != '')
+        if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.revision != '' && inputs.box != '' && !inputs.rehearsal)
         env:
           IMAGE: ${{ steps.name.outputs.image }}
           VERSION: ${{ steps.name.outputs.version }}
