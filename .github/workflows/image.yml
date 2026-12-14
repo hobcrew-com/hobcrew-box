@@ -12,6 +12,14 @@
 name: Image
 
 on:
+  workflow_call:
+    inputs:
+      revision: {type: string, required: true}
+      box: {type: string, required: true}
+      desktop: {type: string, required: true}
+    outputs:
+      digest:
+        value: ${{ jobs.image.outputs.digest }}
   pull_request:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
@@ -29,6 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
       - name: Check standalone defaults and registry updates without network access
         run: |
@@ -48,8 +57,13 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          persist-credentials: false
 
       - name: Check the scripts
         run: |
@@ -58,6 +72,7 @@ jobs:
             backup/*.sh monitor/*.sh deploy/*.sh docker/*.sh installer/*.sh
           python3 -m py_compile installer/server.py lib/hermes-batch.py
           python3 -m unittest discover -s tests -p test_deploy.py
+          python3 -m unittest discover -s tests -p test_box_release.py
           python3 -m unittest discover -s tests -p test_maintenance.py
           python3 -m unittest discover -s tests -p test_metrics.py
           python3 -m unittest discover -s tests -p test_hobcrew_push.py
@@ -70,9 +85,16 @@ jobs:
 
       - name: Name and version
         id: name
+        env:
+          AUTO_BOX: ${{ inputs.box }}
+          DESKTOP: ${{ inputs.desktop }}
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
+          if [ -n "$AUTO_BOX" ]; then
+            version="$AUTO_BOX"
+            pin=$(awk '/^FROM nousresearch\/hermes-agent:.* AS pinned$/ {print $2}' Dockerfile)
+            test "$(docker buildx imagetools inspect "$pin" --format '{{.Manifest.Digest}}')" = "$DESKTOP"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
             version="${GITHUB_REF_NAME#v}"
           else
             version="0.0.0-dev.${GITHUB_SHA::12}"
@@ -88,7 +110,7 @@ jobs:
           docker build \
             --build-arg "HOBCREW_BOX_IMAGE=$IMAGE:$VERSION" \
             --label "org.opencontainers.image.version=$VERSION" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             -t "$IMAGE:$VERSION" .
 
       - name: Test the image
@@ -154,7 +176,8 @@ jobs:
             done
 
       - name: Publish
-        if: github.ref_type == 'tag'
+        id: publish
+        if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.revision != '')
         env:
           IMAGE: ${{ steps.name.outputs.image }}
           VERSION: ${{ steps.name.outputs.version }}
@@ -162,7 +185,10 @@ jobs:
         run: |
           set -euo pipefail
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:$VERSION" | tee /tmp/box-push
+          digest=$(awk '/digest: sha256:/ {print $3}' /tmp/box-push | tail -1)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
           case "$VERSION" in
             *-*) ;;   # a pre-release does not move :1 and :1.2
             *)
