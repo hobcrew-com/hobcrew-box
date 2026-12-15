@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import state
+from . import read_markers, state
 from .manual_browser import CLOSE_TIMEOUT, START_TIMEOUT, ManualBrowser
 
 router = APIRouter()
@@ -133,6 +133,13 @@ def _authorize(request, *, write=False):
     if write and request.headers.get("origin") != state.origin():
         raise HTTPException(403)
     return principal
+
+
+@router.post("/api/hobcrew/read-markers")
+def sync_reads(request: Request, body: read_markers.ReadMarkers):
+    principal = _authorize(request, write=True)
+    markers = read_markers.exchange(principal, body.markers)
+    return JSONResponse({"markers": markers}, headers={"Cache-Control": "no-store"})
 
 
 @router.get(PUBLIC + "/assets/{asset:path}")
