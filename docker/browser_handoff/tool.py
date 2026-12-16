@@ -33,8 +33,9 @@ def available():
 
 
 def browser_is_ready(home):
-    from tools.bot_desktop import browser, runtime
-    from tools.browser_session_cloud import is_headed_mode, is_local_backend, use_real_profile
+    from bots.desktop import runtime
+    from browser import desktop_profile as browser
+    from browser.session_cloud import is_headed_mode, is_local_backend, use_real_profile
 
     if not is_headed_mode() or not is_local_backend() or use_real_profile() or not runtime.host_published_env().get("DISPLAY"):
         return False
@@ -69,7 +70,7 @@ def _announce(session_ids, text):
 
 
 def _recover_expired_lease(home):
-    from tools.bot_desktop import lease
+    from bots.desktop import lease
 
     held = lease.get(profile_key=str(home))
     if held.holder != lease.HUMAN:

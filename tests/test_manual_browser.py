@@ -12,8 +12,8 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from hobcrew_browser_handoff.manual_browser import ManualBrowser, browser_launcher
-from tools import browser_session
-from tools.bot_desktop import browser, runtime
+from bots.desktop import runtime
+from browser import desktop_profile as browser, session as browser_session
 
 
 @unittest.skipUnless(os.environ.get("HOBCREW_TEST_BROWSER") == "1", "requires the browser Docker image")
