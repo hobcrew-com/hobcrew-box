@@ -86,9 +86,9 @@ def _recover_expired_lease(home):
 
 
 def handle(args, *, session_id=None, conversation_id=None, task_id=None, turn_id=None, **_kwargs):
+    from approval.context import _approval_turn_id
     from hermes_constants import get_hermes_home
-    from tools.approval_context import _approval_turn_id
-    from tools import interrupt
+    from tools.context import is_interrupted
 
     def reply(status, **extra):
         return json.dumps({"status": status, **extra}, ensure_ascii=False)
@@ -112,7 +112,7 @@ def handle(args, *, session_id=None, conversation_id=None, task_id=None, turn_id
     key = conversation_id or session_id or task_id
     if not isinstance(key, str) or not key:
         return reply("unavailable", message="There is no conversation to attach the request to.")
-    # Hermes 0.23.5 binds the turn ID in the dispatch context for plugin tools.
+    # Plugin dispatch can supply the turn ID through the approval context.
     entry = state.create(home, key, reason.strip(), turn_id=turn_id or _approval_turn_id.get())
     if not entry:
         return reply("busy", message="This bot already has a handoff for another conversation.")
@@ -128,7 +128,7 @@ def handle(args, *, session_id=None, conversation_id=None, task_id=None, turn_id
     # a visible message if an interactive viewer went away.
     until = min(entry["expires"], time.time() + 60)
     while time.time() < until:
-        if interrupt.is_interrupted():
+        if is_interrupted():
             state.cancel(ident, key)
             return reply("cancelled")
         current = state.lookup(ident)

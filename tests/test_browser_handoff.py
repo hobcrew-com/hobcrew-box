@@ -109,7 +109,7 @@ class StateTests(HandoffCase):
             self.assertEqual(state.public_origin(), ORIGIN)
 
     def test_repeated_tool_calls_return_completion_without_a_new_link(self):
-        from tools.approval_context import reset_current_observability_context, set_current_observability_context
+        from approval.context import reset_current_observability_context, set_current_observability_context
 
         def complete(ids, url):
             ident = url.rsplit("/", 1)[1]
@@ -133,6 +133,21 @@ class StateTests(HandoffCase):
                 finally:
                     reset_current_observability_context(tokens)
         self.assertNotEqual(announce.call_args_list[0].args[1], announce.call_args_list[1].args[1])
+
+    def test_interrupt_revokes_the_pending_link(self):
+        from tools.context import set_interrupt
+
+        self.addCleanup(set_interrupt, False)
+        with (patch("hermes_constants.get_hermes_home", return_value=self.home),
+              patch.object(tool, "browser_is_ready", return_value=True),
+              patch.object(tool, "_announce", return_value=True) as announce,
+              patch.object(tool.time, "sleep", side_effect=AssertionError("interrupt ignored"))):
+            set_interrupt(True)
+            result = json.loads(tool.handle({"reason": "Sign in"}, conversation_id="conversation"))
+        self.assertEqual(result["status"], "cancelled")
+        ident = announce.call_args.args[1].rsplit("/", 1)[1]
+        self.assertEqual(state.lookup(ident)["status"], "cancelled")
+        self.assertIsNone(state.claim(ident, "owner"))
 
     def test_waiting_on_pending_link_does_not_announce_it_twice(self):
         with (patch("hermes_constants.get_hermes_home", return_value=self.home),

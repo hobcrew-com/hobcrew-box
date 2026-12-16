@@ -90,8 +90,8 @@ runs:
           --entrypoint /opt/hermes/bin/hermes "$IMAGE:$VERSION" computer-use screen status || true)"
         grep -F ']: installed' <<< "$screen"
 
-        # Exercise the installed handoff, its browser viewer and the first bot.
-        for pattern in 'test_*browser*.py' test_read_markers.py test_first_bot.py; do
+        # Exercise the installed handoff, its browser viewer, plugins and the first bot.
+        for pattern in 'test_*browser*.py' test_read_markers.py test_first_bot.py test_hermes_plugins.py; do
           docker run --rm --init --network none --user hermes --workdir /opt/hermes \
             --mount "type=bind,source=$PWD/tests,target=/test,readonly" \
             -e HOME=/tmp/hermes-test -e HERMES_HOME=/tmp/hermes-test \

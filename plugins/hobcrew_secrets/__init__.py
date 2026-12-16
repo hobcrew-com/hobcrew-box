@@ -94,7 +94,7 @@ def blocked_names(names) -> set[str]:
     OPENAI_API_KEY or GITHUB_TOKEN, which it manages itself). A value under such a name never
     reaches a command, so the customer should pick another name."""
     try:
-        from tools.environments.local import _scrub_credentials
+        from terminal_backends.local import _scrub_credentials
         kept = _scrub_credentials({n: "x" for n in names}, inherit_credentials=False)
     except Exception:
         return set()
