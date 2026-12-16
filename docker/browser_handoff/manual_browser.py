@@ -5,12 +5,7 @@ import subprocess
 from threading import Thread
 import time
 
-try:
-    import browser.launcher as browser_launcher
-except ModuleNotFoundError as exc:
-    if exc.name not in {"browser", "browser.launcher"}:
-        raise
-    import tools.browser_launcher as browser_launcher
+from browser import launcher as browser_launcher
 
 
 START_TIMEOUT = 8

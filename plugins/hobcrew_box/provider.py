@@ -210,7 +210,7 @@ class HobCrewBoxWebProvider(BaseWebSearchProvider):
         format = kwargs.get("format")
 
         def _body() -> list[dict[str, Any]]:
-            from tools.url_safety import create_ssrf_safe_client
+            from utils.url_safety import create_ssrf_safe_client
 
             logger.info("hobcrew-box extract: %d URL(s)", len(urls))
             with create_ssrf_safe_client(follow_redirects=True, max_redirects=10, timeout=TIMEOUT,
