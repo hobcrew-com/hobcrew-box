@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from hobcrew_browser_handoff import routes, state, tool
-from tools.bot_desktop import lease
+from bots.desktop import lease
 
 ORIGIN = "https://crew.example.test"
 

@@ -25,8 +25,9 @@ class ManualBrowser:
 
     def start(self):
         from hermes_constants import reset_hermes_home_override, set_hermes_home_override
-        from tools.bot_desktop import browser, runtime
-        from tools.browser_session import build_browser_env
+        from bots.desktop import runtime
+        from browser import desktop_profile as browser
+        from browser.session import build_browser_env
         from websockets.exceptions import WebSocketException
         from websockets.sync.client import connect
 

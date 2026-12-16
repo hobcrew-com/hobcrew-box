@@ -260,7 +260,7 @@ async def stream(ws: WebSocket, ident: str):
 async def _serve(ws, record, generation, signed_in_until):
     from hermes_cli import browser_credential, web_session_sockets
     from hermes_cli.web_routers.display import _open_rfb
-    from tools.bot_desktop import lease, rfb_filter
+    from bots.desktop import lease, rfb_filter
 
     ident = record["id"]
     home = state.profile_home(record["home"])
