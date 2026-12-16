@@ -108,7 +108,7 @@ RUN set -e; r=/opt/hermes/bots/desktop/resources.py; d=/opt/hermes/hermes_cli/co
     sed -i 's/^DEFAULT_MIN_FREE_MB = 1536$/DEFAULT_MIN_FREE_MB = 400/' "$r"; \
     sed -i 's/^        "min_free_memory_mb": 1536,$/        "min_free_memory_mb": 400,/' "$d"; \
     cd /opt/hermes && home="$(mktemp -d)" \
- && HERMES_HOME="$home" HOME="$home" .venv/bin/python -c 'from tools.bot_desktop.resources import min_free_mb; assert min_free_mb() == 400, min_free_mb()' \
+ && HERMES_HOME="$home" HOME="$home" .venv/bin/python -c 'from bots.desktop.resources import min_free_mb; assert min_free_mb() == 400, min_free_mb()' \
  && rm -rf "$home"
 
 COPY --chmod=0755 docker/secrets-entrypoint.sh /usr/local/bin/secrets-entrypoint
