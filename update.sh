@@ -20,7 +20,7 @@
 #      and restarts the stack
 #   5. waits up to 10 minutes for the Webapp, then runs check.sh; if startup
 #      or the checks fail, puts the previous release back and restarts again
-#   6. removes the previous image (about 5 GB) when the new one passed
+#   6. keeps the previous image available for a rollback without a download
 #
 # The result goes to stdout, the journal of whoever ran it and, when the
 # installation has one, instance/notify.sh. The monitor stays quiet while it
@@ -165,7 +165,7 @@ main() {
   local data phase=pull
   data="$(env_get HERMES_DATA_DIR)"
   disk_check() {
-    python3 "$REPO_DIR/monitor/maintenance.py" "${data:-/home/hermes}" "$1" >&2 ||
+    python3 "$REPO_DIR/monitor/maintenance.py" "${data:-/home/hermes}" "$1" --keep "$current" --keep "$new" >&2 ||
       finish 1 failed "disk check failed or backup active ($1); current release unchanged"
   }
   docker image inspect "$new" >/dev/null 2>&1 && phase=cached
@@ -204,7 +204,6 @@ main() {
   if out="$(put_release "$new" 2>&1)"; then
     failures="$(restart_and_check)" && {
       hermes="$(image_hermes "$new")"
-      docker image rm "$current" >/dev/null 2>&1 || true
       say_notify "HobCrew Box on $host: updated $from to $to (Hermes ${hermes:-unknown}); all checks pass."
       finish 0 updated "updated $from to $to (Hermes ${hermes:-unknown}); all checks pass"
     }

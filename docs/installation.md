@@ -284,15 +284,18 @@ An installation from the image (it has `release.env`) is updated with
 
 The steps:
 
-1. It looks the target release up in the registry and pulls its image.
-   Nothing on the server has changed until here.
+1. It looks the target release up in the registry and checks disk space.
+   If cache cleanup is insufficient, it removes unused Box images before
+   checking the space again. It keeps the running image and a cached target.
+   It then pulls the target image.
 2. It runs a backup (`hermes-backup.service`).
 3. It waits until no cron job of the agent is about to start.
 4. It puts the release's files in place, runs `./install.sh` and restarts the stack.
 5. It waits up to 10 minutes for the Webapp to answer, then runs `check.sh`.
    If startup or the checks fail, it puts the previous release back and
    restarts again.
-6. When the new release passed, it removes the previous image (about 5 GB).
+6. It keeps the previous image available for a rollback without a download.
+   A later update under disk pressure can remove older unused Box images.
 
 The result goes to `instance/notify.sh`, if there is one. Exit codes: 0 updated
 or up to date, 1 failed with nothing changed, 3 failed and rolled back,

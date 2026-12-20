@@ -47,6 +47,26 @@ class MaintenanceTest(unittest.TestCase):
             self.assertEqual([c.args[0] for c in call.call_args_list], m.commands(89))
             self.assertEqual(save.call_args.args[0]["percent"], 77)
 
+    def test_update_tries_images_only_if_cache_cleanup_does_not_make_enough_room(self):
+        samples = [{1: (84, 7 * m.GIB)}, {1: (83, 8 * m.GIB)}, {1: (67, 13 * m.GIB)}]
+        keep = ("box:current", "box:target")
+        with patch.object(m, "measure", side_effect=samples), \
+                patch.object(m, "usage", side_effect=[(84, 7 * m.GIB), (83, 8 * m.GIB), (67, 13 * m.GIB)]), \
+                patch.object(subprocess, "run"), patch.object(m, "clean_box_images") as clean, patch.object(m, "save") as save:
+            self.assertEqual(m.run("/data", "pull", keep), 0)
+            clean.assert_called_once_with(keep)
+            self.assertEqual(save.call_args.args[0]["freed"], 6 * m.GIB)
+
+    def test_image_cleanup_protects_active_stopped_and_cached_target_images(self):
+        images = ["sha256:a box:current", "sha256:a box:alias", "sha256:b box:target",
+                  "sha256:b box:target-alias", "sha256:c box:stopped", "sha256:d box:unused"]
+        with patch.object(m, "docker_lines", side_effect=[images, ["running", "stopped"], ["sha256:a", "sha256:c"]]) as docker, \
+                patch.object(subprocess, "run") as call:
+            m.clean_box_images(("box:current", "box:target"))
+            self.assertIn("label=" + m.BOX_SOURCE, docker.call_args_list[0].args)
+            self.assertIn("--all", docker.call_args_list[1].args)
+            self.assertEqual(call.call_args.args[0], ["docker", "image", "rm", "box:unused"])
+
     def test_failed_cleanup_is_reported_even_when_space_is_sufficient(self):
         with patch.object(m, "measure", return_value={1: (72, 10 * m.GIB)}), \
                 patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("docker", 180)), \
@@ -74,7 +94,7 @@ class MaintenanceTest(unittest.TestCase):
                 (root / "update.sh").write_text(Path("update.sh").read_text().replace("/run/", tmp + "/"))
                 (root / "release.env").write_text("HOBCREW_BOX_IMAGE=example/box:1.0.0\nHERMES_VERSION=v1\n")
                 (root / "monitor/maintenance.py").write_text(
-                    'import sys\nprint(sys.argv[-1],file=open("steps","a"))\nsys.exit(sys.argv[-1]==' + repr(fail_at) + ')')
+                    'import sys\nprint(sys.argv[2],file=open("steps","a"))\nsys.exit(sys.argv[2]==' + repr(fail_at) + ')')
                 for name, body in {"docker": 'echo "docker $1" >>steps; [ "$1" != image ]',
                                    "systemctl": "echo systemctl >>steps; exit 1",
                                    "curl": "exit 1", "id": "echo 0"}.items():
