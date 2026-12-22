@@ -389,13 +389,20 @@ to an update, deployment or backup. A backup waits for a running cleanup.
 The highest usage on the system, Docker, containerd and data filesystems sets
 the policy. At 70% the service prunes unused Docker build cache older than
 48 hours. At 80% it prunes all unused build cache and runs `apt-get clean`.
-These caches are host-wide. The service never prunes images, volumes, user
-files or backups. The last report in `/var/lib/hobcrew-maintenance/last.json`
+These caches are host-wide. Image removal depends only on the filesystem
+holding Docker images (including the containerd store when enabled). If it
+is still at least 85% full or has less than 3 GiB free, the service can
+remove unused Box releases older than the installed version. Both the timer
+and updater require full stable version tags such as `1.10.0`, a matching
+version label and a registry digest from the same repository. They keep
+custom tags, newer releases, the update target and images used by running
+or stopped containers. Git builds remain under deployment control.
+The service never removes volumes, user files or backups. The last report in `/var/lib/hobcrew-maintenance/last.json`
 records the UTC time, net bytes freed, final peak usage and cleanup errors.
 Concurrent disk activity can affect the byte count.
 
 `update.sh` checks before pulling, after pulling and before applying the
-release. An uncached target requires a 9 GiB reserve on the Docker filesystem.
+release. An uncached target requires a 9 GiB reserve on the image filesystem.
 Below that reserve the updater tries the full cache cleanup first. All checked
 filesystems must retain at least 3 GiB free and stay below 85% usage. If the
 check fails, the current stack keeps running. These checks apply once the

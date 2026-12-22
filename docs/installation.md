@@ -9,8 +9,8 @@ You need a server with Linux (x86_64, with systemd), a domain pointing at its
 address, and ports 80 and 443 open. Everything is run as root.
 
 Size: the image is about 5 GB, and a fresh installation takes about 9 GB of
-disk; an update needs room for a second image for a while, so plan for 40 GB
-or more. When idle, the agent's container uses about 250 MB of memory and
+disk; an update needs room for a second image, which stays for a rollback until
+the space is needed, so plan for 40 GB or more. When idle, the agent's container uses about 250 MB of memory and
 SearXNG, for web search, about 120 MB; a browser the agent opens, and a bot's
 screen, take much more. 4 GB of RAM is a sensible minimum, and with that
 little the server needs swap.
@@ -295,7 +295,11 @@ The steps:
    If startup or the checks fail, it puts the previous release back and
    restarts again.
 6. It keeps the previous image available for a rollback without a download.
-   A later update under disk pressure can remove older unused Box images.
+   A later update can remove older unused releases when the image store
+   runs low on space. The six-hourly check does the same if that filesystem
+   is at least 85% full or has less than 3 GiB free. A full separate data
+   disk alone never triggers image removal. Going back to a removed release
+   requires downloading it again.
 
 The result goes to `instance/notify.sh`, if there is one. Exit codes: 0 updated
 or up to date, 1 failed with nothing changed, 3 failed and rolled back,
