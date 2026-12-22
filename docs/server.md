@@ -389,8 +389,11 @@ to an update, deployment or backup. A backup waits for a running cleanup.
 The highest usage on the system, Docker, containerd and data filesystems sets
 the policy. At 70% the service prunes unused Docker build cache older than
 48 hours. At 80% it prunes all unused build cache and runs `apt-get clean`.
-These caches are host-wide. The service never prunes images, volumes, user
-files or backups. The last report in `/var/lib/hobcrew-maintenance/last.json`
+These caches are host-wide. If the disk is still 85% full after that, or less
+than 3 GiB is free, it removes earlier releases of the installed Box image that
+no container uses. An installation built from git is left alone, its
+deployment manages the builds. The service never removes other images, volumes,
+user files or backups. The last report in `/var/lib/hobcrew-maintenance/last.json`
 records the UTC time, net bytes freed, final peak usage and cleanup errors.
 Concurrent disk activity can affect the byte count.
 

@@ -54,7 +54,7 @@ class MaintenanceTest(unittest.TestCase):
                 patch.object(m, "usage", side_effect=[(84, 7 * m.GIB), (83, 8 * m.GIB), (67, 13 * m.GIB)]), \
                 patch.object(subprocess, "run"), patch.object(m, "clean_box_images") as clean, patch.object(m, "save") as save:
             self.assertEqual(m.run("/data", "pull", keep), 0)
-            clean.assert_called_once_with(keep)
+            clean.assert_called_once_with(keep, same_repository=False)
             self.assertEqual(save.call_args.args[0]["freed"], 6 * m.GIB)
 
     def test_image_cleanup_protects_active_stopped_and_cached_target_images(self):
@@ -66,6 +66,54 @@ class MaintenanceTest(unittest.TestCase):
             self.assertIn("label=" + m.BOX_SOURCE, docker.call_args_list[0].args)
             self.assertIn("--all", docker.call_args_list[1].args)
             self.assertEqual(call.call_args.args[0], ["docker", "image", "rm", "box:unused"])
+
+    def test_timer_removes_old_releases_before_reporting_a_full_disk(self):
+        full, freed = (88, 4 * m.GIB), (75, 9 * m.GIB)
+        with patch.object(m, "measure", side_effect=[{1: full}, {1: full}, {1: freed}]), \
+                patch.object(m, "usage", return_value=full), patch.object(subprocess, "run"), \
+                patch.object(m, "save") as save, patch.object(m, "clean_box_images") as clean:
+            self.assertEqual(m.run("/data", "scheduled", ["box:current"]), 0)
+            clean.assert_called_once_with(["box:current"], same_repository=True)
+            self.assertEqual(save.call_args.args[0]["freed"], 5 * m.GIB)
+
+    def test_timer_keeps_old_releases_while_there_is_room(self):
+        with patch.object(m, "measure", return_value={1: (84, 6 * m.GIB)}), \
+                patch.object(m, "usage", return_value=(84, 6 * m.GIB)), patch.object(subprocess, "run"), \
+                patch.object(m, "save"), patch.object(m, "clean_box_images") as clean:
+            self.assertEqual(m.run("/data", "scheduled", ["box:current"]), 0)
+            clean.assert_not_called()
+
+    def test_timer_finds_the_installed_image_and_skips_local_builds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "instance").mkdir()
+            env, release = root / "instance/.env", root / "release.env"
+            env.write_text("HERMES_DOMAIN=box.example.test\n")
+            self.assertIsNone(m.installed_image(root))
+            release.write_text("HOBCREW_BOX_IMAGE=box:1.0.0\nHERMES_VERSION=v1\n")
+            self.assertEqual(m.installed_image(root), "box:1.0.0")
+            env.write_text("HOBCREW_BOX_IMAGE=mirror/box:1.0.1\n")
+            self.assertEqual(m.installed_image(root), "mirror/box:1.0.1")
+        for image, keep in ((None, []), ("box:1.0.0", ["box:1.0.0"])):
+            with tempfile.TemporaryDirectory() as tmp, patch.object(m, "UPDATE", Path(tmp) / "u"), \
+                    patch.object(m, "BACKUP", Path(tmp) / "b"), patch.object(sys, "argv", ["task", "/", "scheduled"]), \
+                    patch.object(m, "installed_image", return_value=image), patch.object(m, "run", return_value=0) as run:
+                self.assertEqual(m.main(), 0)
+                run.assert_called_once_with("/", "scheduled", keep)
+
+    def test_unattended_cleanup_leaves_images_built_on_top_of_box(self):
+        images = ["sha256:a box:current", "sha256:b box:old", "sha256:c custom/box:1"]
+        with patch.object(m, "docker_lines", side_effect=[images, []]), patch.object(subprocess, "run") as call:
+            m.clean_box_images(["box:current"], same_repository=True)
+            self.assertEqual(call.call_args.args[0], ["docker", "image", "rm", "box:old"])
+
+    def test_container_that_disappears_does_not_stop_image_cleanup(self):
+        gone = subprocess.CalledProcessError(1, "docker")
+        with patch.object(m, "docker_lines", side_effect=[["a", "gone"], gone, ["a"], ["sha256:a"]]):
+            self.assertEqual(m.container_images(), {"sha256:a"})
+        with patch.object(m, "docker_lines", side_effect=[["a"], gone] * 3), \
+                self.assertRaises(subprocess.CalledProcessError):
+            m.container_images()
 
     def test_failed_cleanup_is_reported_even_when_space_is_sufficient(self):
         with patch.object(m, "measure", return_value={1: (72, 10 * m.GIB)}), \

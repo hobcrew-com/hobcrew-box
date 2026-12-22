@@ -12,6 +12,7 @@ from pathlib import Path
 STATE = Path("/var/lib/hobcrew-maintenance/last.json")
 UPDATE = Path("/run/hobcrew-box-update.lock")
 BACKUP = Path("/run/hobcrew-maintenance.lock")
+ROOT = Path(__file__).resolve().parents[1]
 GIB = 1024 ** 3
 BOX_SOURCE = "org.opencontainers.image.source=https://github.com/hobcrew-com/hobcrew-box"
 
@@ -45,17 +46,45 @@ def docker_lines(*args):
     return subprocess.check_output(["docker", *args], text=True, timeout=30).splitlines()
 
 
-def clean_box_images(keep):
+def installed_image(root=ROOT):
+    """The published image this installation runs, or None when it is built from git."""
+    for path in (root / "instance/.env", root / "release.env"):
+        if path.is_file():
+            values = [line.partition("=")[2].strip() for line in path.read_text().splitlines()
+                      if line.startswith("HOBCREW_BOX_IMAGE=")]
+            if values and values[-1]:
+                return values[-1]
+    return None
+
+
+def container_images():
+    # A short-lived `docker run --rm` can disappear between the two calls,
+    # which makes inspect fail. List the containers again then.
+    for attempts_left in (2, 1, 0):
+        containers = docker_lines("container", "ls", "--all", "--quiet")
+        if not containers:
+            return set()
+        try:
+            return set(docker_lines("container", "inspect", "--format", "{{.Image}}", *containers))
+        except subprocess.CalledProcessError:
+            if not attempts_left:
+                raise
+
+
+def clean_box_images(keep, same_repository=False):
     images = docker_lines("image", "ls", "--no-trunc", "--filter", "label=" + BOX_SOURCE,
                           "--format", "{{.ID}} {{.Repository}}:{{.Tag}}")
-    containers = docker_lines("container", "ls", "--all", "--quiet")
-    protected = set(docker_lines("container", "inspect", "--format", "{{.Image}}", *containers)) if containers else set()
+    protected = container_images()
     # Protect aliases of the installed and target images too, even when no
     # container refers to a cached target yet.
     by_ref = dict((ref, image_id) for image_id, ref in (line.split(" ", 1) for line in images)
                   if not ref.endswith(":<none>"))
     protected.update(by_ref[ref] for ref in keep if ref in by_ref)
     candidates = sorted(ref for ref, image_id in by_ref.items() if image_id not in protected)
+    if same_repository:
+        # An image somebody built on top of Box inherits its label.
+        repositories = {ref.rpartition(":")[0] for ref in keep}
+        candidates = [ref for ref in candidates if ref.rpartition(":")[0] in repositories]
     if candidates:
         subprocess.run(["docker", "image", "rm", *candidates], check=True, timeout=180, stdout=subprocess.DEVNULL)
 
@@ -87,14 +116,14 @@ def run(data, phase, keep=()):
                 print(error, file=sys.stderr)
                 failed = True
     after = measure(data)
-    if phase != "scheduled" and keep and (
+    if keep and (
         max(p for p, _ in after.values()) >= 85
         or usage("/var/lib/docker")[1] < reserve * GIB
         or min(f for _, f in after.values()) < 3 * GIB
     ):
         clean = True
         try:
-            clean_box_images(keep)
+            clean_box_images(keep, same_repository=phase == "scheduled")
         except (OSError, subprocess.SubprocessError) as error:
             print(error, file=sys.stderr)
             failed = True
@@ -132,7 +161,14 @@ def main():
         except BlockingIOError:
             print("Another operation is in progress", file=sys.stderr)
             return 75
-        return run(args.data, args.phase, args.keep)
+        keep = args.keep
+        if args.phase == "scheduled" and not keep:
+            # Updates leave the previous release behind. Without a published
+            # image there is nothing to clean: deploy/hermes-deploy.sh looks
+            # after local builds and needs its :rollback image.
+            installed = installed_image()
+            keep = [installed] if installed else []
+        return run(args.data, args.phase, keep)
 
 
 if __name__ == "__main__":
