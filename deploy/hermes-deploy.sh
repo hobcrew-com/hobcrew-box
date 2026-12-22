@@ -32,8 +32,9 @@ STATE_DIR=/var/lib/hermes-deploy
 FAILED="$STATE_DIR/failed-commit"   # do not retry this one
 DEPLOYING=/run/hermes-deploying     # tells the monitor to stay quiet
 # Changes under these paths alter what runs in the containers.
-RESTART_PATHS='^(compose\.yaml|Dockerfile|docker/|caddy/|instance/(\.env|compose\.yaml|secrets/))'
-BUILD_PATHS='^(Dockerfile|docker/)'
+RESTART_PATHS='^(compose\.yaml|Dockerfile|docker/|plugins/|caddy/|instance/(\.env|compose\.yaml|secrets/))'
+# The Dockerfile copies docker/ and plugins/ into the agent.
+BUILD_PATHS='^(Dockerfile|docker/|plugins/)'
 
 # The labels the Dockerfile gives every build of this image: the current one,
 # and the ones builds had before the project was renamed to HobCrew Box.
