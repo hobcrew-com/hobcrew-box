@@ -3,6 +3,7 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -26,9 +27,9 @@ def usage(path):
     return (used * 100 + total - 1) // total, fs.f_bavail * fs.f_frsize
 
 
-def measure(data):
+def measure(data, store):
     # Count each filesystem once, even if the data and Docker share /.
-    paths = ["/", "/var/lib/docker", data]
+    paths = ["/", "/var/lib/docker", data, store]
     if Path("/var/lib/containerd").is_dir():
         paths.append("/var/lib/containerd")
     return {os.stat(path).st_dev: usage(path) for path in paths}
@@ -71,22 +72,62 @@ def container_images():
                 raise
 
 
-def clean_box_images(keep, same_repository=False):
+def image_store():
+    # A containerd directory can exist even when Docker uses classic storage.
+    status, root = docker_lines("info", "--format", "{{json .DriverStatus}}\n{{.DockerRootDir}}")
+    if ["driver-type", "io.containerd.snapshotter.v1"] in (json.loads(status) or []):
+        # Read the effective root, including any override in config.toml.
+        config = subprocess.check_output(["containerd", "config", "dump"], text=True, timeout=10)
+        for line in config.splitlines():
+            if line.startswith("["):
+                break
+            match = re.fullmatch(r"""root\s*=\s*['"](/[^'"]+)['"]""", line.strip())
+            if match:
+                return match[1]
+        raise ValueError("Cannot determine containerd image storage")
+    if not os.path.isabs(root):
+        raise ValueError("Cannot determine Docker image storage")
+    return root
+
+
+def release(ref):
+    repo, _, tag = ref.rpartition(":")
+    if repo and "@" not in repo and re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", tag):
+        return repo, tuple(map(int, tag.split(".")))
+    return None
+
+
+def clean_box_images(keep):
+    # update.sh passes the installed reference first, then the cached target.
+    installed = release(keep[0])
+    if not installed:
+        return
     images = docker_lines("image", "ls", "--no-trunc", "--filter", "label=" + BOX_SOURCE,
                           "--format", "{{.ID}} {{.Repository}}:{{.Tag}}")
+    by_ref = {ref: image_id for image_id, ref in (line.split(" ", 1) for line in images)}
     protected = container_images()
-    # Protect aliases of the installed and target images too, even when no
-    # container refers to a cached target yet.
-    by_ref = dict((ref, image_id) for image_id, ref in (line.split(" ", 1) for line in images)
-                  if not ref.endswith(":<none>"))
     protected.update(by_ref[ref] for ref in keep if ref in by_ref)
-    candidates = sorted(ref for ref, image_id in by_ref.items() if image_id not in protected)
-    if same_repository:
-        # An image somebody built on top of Box inherits its label.
-        repositories = {ref.rpartition(":")[0] for ref in keep}
-        candidates = [ref for ref in candidates if ref.rpartition(":")[0] in repositories]
-    if candidates:
-        subprocess.run(["docker", "image", "rm", *candidates], check=True, timeout=180, stdout=subprocess.DEVNULL)
+    candidates = []
+    for ref, image_id in by_ref.items():
+        version = release(ref)
+        if (image_id not in protected and version and version[0] == installed[0]
+                and version[1] < installed[1]):
+            candidates.append(ref)
+    if not candidates:
+        return
+    # A local build may inherit the source label or reuse a release tag.
+    # Require a registry digest for this repository and the release workflow's
+    # version label on the same image ID. Never contact the registry.
+    rows = docker_lines("image", "inspect", "--format",
+                        '{{.Id}} {{json .RepoDigests}} {{json (index .Config "Labels")}}', *candidates)
+    versions = {}
+    for row in rows:
+        image_id, digests, labels = row.split(" ", 2)
+        if any(d.startswith(installed[0] + "@sha256:") for d in json.loads(digests) or []):
+            versions[image_id] = (json.loads(labels) or {}).get("org.opencontainers.image.version")
+    old = sorted(ref for ref in candidates if versions.get(by_ref[ref]) == ref.rpartition(":")[2])
+    if old:
+        subprocess.run(["docker", "image", "rm", *old], check=True, timeout=180, stdout=subprocess.DEVNULL)
 
 
 def save(report):
@@ -97,12 +138,20 @@ def save(report):
 
 
 def run(data, phase, keep=()):
-    before = measure(data)
     failed = False
+    store = "/var/lib/docker"
+    if keep:
+        try:
+            store = image_store()
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(error, file=sys.stderr)
+            failed = True
+            keep = ()
+    before = measure(data, store)
     pressure = max(p for p, _ in before.values())
     reserve = 9 if phase == "pull" else 3
     low_space = phase != "scheduled" and (
-        usage("/var/lib/docker")[1] < reserve * GIB or min(f for _, f in before.values()) < 3 * GIB)
+        usage(store)[1] < reserve * GIB or min(f for _, f in before.values()) < 3 * GIB)
     # A newly downloaded image or the backup can push an otherwise healthy
     # host over the limit. Try cleaning before giving up, without restarting.
     if low_space:
@@ -115,19 +164,19 @@ def run(data, phase, keep=()):
             except (OSError, subprocess.SubprocessError) as error:
                 print(error, file=sys.stderr)
                 failed = True
-    after = measure(data)
-    if keep and (
-        max(p for p, _ in after.values()) >= 85
-        or usage("/var/lib/docker")[1] < reserve * GIB
-        or min(f for _, f in after.values()) < 3 * GIB
-    ):
-        clean = True
+    after = measure(data, store)
+    if keep and any(p >= 85 or free < reserve * GIB for p, free in after.values()):
         try:
-            clean_box_images(keep, same_repository=phase == "scheduled")
-        except (OSError, subprocess.SubprocessError) as error:
+            # A full data or backup disk cannot be helped by deleting images
+            # from a different filesystem. Recheck after the cache cleanup.
+            used, free = usage(store)
+            if used >= 85 or free < reserve * GIB:
+                clean = True
+                clean_box_images(keep)
+                after = measure(data, store)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(error, file=sys.stderr)
             failed = True
-        after = measure(data)
     percent = max(p for p, _ in after.values())
     if clean:
         freed = sum(after[dev][1] - free for dev, (_, free) in before.items())
@@ -140,7 +189,7 @@ def run(data, phase, keep=()):
         return 1
     if phase != "scheduled":
         # Leave room for extraction and for the backup script's 3 GiB floor.
-        if usage("/var/lib/docker")[1] < reserve * GIB or min(f for _, f in after.values()) < 3 * GIB:
+        if usage(store)[1] < reserve * GIB or min(f for _, f in after.values()) < 3 * GIB:
             print("Insufficient free space for the update", file=sys.stderr)
             return 1
     return int(failed and phase == "scheduled")

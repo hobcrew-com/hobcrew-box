@@ -295,10 +295,11 @@ The steps:
    If startup or the checks fail, it puts the previous release back and
    restarts again.
 6. It keeps the previous image available for a rollback without a download.
-   A later update under disk pressure can remove older unused Box images.
-   So does the check that runs every six hours, once the disk is 85% full or
-   less than 3 GB is free. The previous release is then downloaded again
-   if you go back to it.
+   A later update can remove older unused releases when the image store
+   runs low on space. The six-hourly check does the same if that filesystem
+   is at least 85% full or has less than 3 GiB free. A full separate data
+   disk alone never triggers image removal. Going back to a removed release
+   requires downloading it again.
 
 The result goes to `instance/notify.sh`, if there is one. Exit codes: 0 updated
 or up to date, 1 failed with nothing changed, 3 failed and rolled back,
