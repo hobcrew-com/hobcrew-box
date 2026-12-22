@@ -11,7 +11,7 @@
 #
 #   request_url: https://hobcrew.com/crews/<id>/secrets   (optional)
 #   env:                       variables for the Hobs' commands
-#     GITHUB_TOKEN: {value: ..., description: ...}
+#     ACME_API_TOKEN: {value: ..., description: ...}
 #   logins:                    sign-ins the browser fills in for the Hobs
 #     github: {label: GitHub, origin: https://github.com, username: ..., password: ...}
 #

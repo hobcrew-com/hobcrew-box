@@ -36,6 +36,19 @@ class StandaloneTest(unittest.TestCase):
             managed = json.loads(hobcrew_secrets._tool(request))
             self.assertEqual(managed["link"], "https://owner.example.test/secrets?name=APP_TOKEN")
 
+    def test_reserved_names_are_refused_before_the_owner_enters_a_value(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {}, clear=True), patch.object(
+            hobcrew_secrets, "store", hobcrew_secrets.Store(tmp + "/absent")
+        ), patch.object(hobcrew_secrets, "blocked_names", side_effect=lambda names: set(names) & {"GITHUB_TOKEN"}):
+            for url in (None, "https://owner.example.test/secrets"):
+                if url:
+                    os.environ["HOBCREW_SECRETS_URL"] = url
+                refused = json.loads(hobcrew_secrets._tool({"action": "request", "name": "GITHUB_TOKEN"}))
+                self.assertEqual(list(refused), ["error"])
+                login = json.loads(hobcrew_secrets._tool(
+                    {"action": "request", "kind": "login", "name": "GITHUB_TOKEN"}))
+                self.assertNotIn("error", login)
+
     def test_local_compose_defaults(self):
         raw = subprocess.check_output(
             ["docker", "compose", "--env-file", "/dev/null", "-f", str(ROOT / "compose.yaml"),
