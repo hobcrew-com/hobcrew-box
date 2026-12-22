@@ -354,8 +354,8 @@ itself (`deploy/hermes-deploy.sh`):
 1. it fetches the commit (fast-forward only), validates the configuration, and
    if needed builds the image and updates the units,
 2. it restarts the stack only when something that runs in the containers has
-   changed (`compose.yaml`, `Dockerfile`, `docker/`, `caddy/`, `instance/.env`,
-   `instance/compose.yaml`, `instance/secrets/`); it waits until no cron job
+   changed (`compose.yaml`, `Dockerfile`, `docker/`, `plugins/`, `caddy/`,
+   `instance/.env`, `instance/compose.yaml`, `instance/secrets/`); it waits until no cron job
    is about to start,
 3. it runs `check.sh`; if that fails, it rolls back to the previous commit and
    image,
