@@ -158,7 +158,7 @@ SCHEMA = {
         "type": "object",
         "properties": {
             "action": {"type": "string", "enum": ["list", "request"]},
-            "name": {"type": "string", "description": "request: variable name, e.g. GITHUB_TOKEN, or a sign-in id"},
+            "name": {"type": "string", "description": "request: variable name, e.g. ACME_API_TOKEN, or a sign-in id"},
             "kind": {"type": "string", "enum": ["env", "login"], "description": "request: variable or browser sign-in"},
             "description": {"type": "string", "description": "request: what it is for, shown to the customer"},
             "origin": {"type": "string", "description": "request, kind=login: the site, e.g. https://github.com"},
@@ -182,6 +182,11 @@ def _tool(args: dict, **_kwargs) -> str:
                           "username": m.get("username")} for i, m in sorted(store.meta["logins"].items())],
         }, ensure_ascii=False)
     if action == "request":
+        name = str(args.get("name") or "")
+        if name and args.get("kind") != "login" and blocked_names({name}):
+            return json.dumps({"error": f"Hermes keeps {name} out of commands, so a value under this name would "
+                                        "never reach you. Request it again under a name of your own, such as "
+                                        f"ACME_{name}, and pass it on in the command."})
         url = store.meta.get("request_url") or os.environ.get("HOBCREW_SECRETS_URL")
         if not url:
             return json.dumps({"message": "Ask the server owner to add the credential with SOPS in "

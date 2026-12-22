@@ -125,6 +125,7 @@ does not see them:
   itself (provider and tool keys such as `OPENAI_API_KEY` or `GITHUB_TOKEN`)
   never reach a command, so choose a name of your own (`ACME_GITHUB_TOKEN`)
   and pass it on in the command (`GH_TOKEN=$ACME_GITHUB_TOKEN gh …`).
+  The tool below refuses to request such a name.
 - Each entry under `logins` is a sign-in for the browser vault
   (`browser_vault`, handle `hobcrew:<id>`). The password is filled into the
   page on the server, only on exactly that origin.
