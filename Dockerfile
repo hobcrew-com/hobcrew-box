@@ -13,7 +13,7 @@
 # pinned stage is then not used.
 ARG HERMES_IMAGE_TAG=
 ARG HERMES_BASE=${HERMES_IMAGE_TAG:+nousresearch/hermes-agent:}${HERMES_IMAGE_TAG:-pinned}
-FROM nousresearch/hermes-agent:v1.1.0-desktop AS pinned
+FROM nousresearch/hermes-agent:v1.1.1-desktop AS pinned
 FROM ${HERMES_BASE}
 
 # Keep the root entrypoint; s6 drops privileges for the runtime.
