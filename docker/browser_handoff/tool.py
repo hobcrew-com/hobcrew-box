@@ -9,6 +9,9 @@ from . import state
 SCHEMA = {
     "name": "hobcrew_browser_handoff",
     "description": (
+        "For OAuth sign-in to an existing HTTPS MCP server, supply mcp_server and reason. "
+        "Only on user request. Send the exact returned link once. Never compose or reuse a URL. "
+        "This does not require opening Chromium. For all other requests: "
         "Request manual sign-in or 2FA in the current bot's Chromium. The browser restarts in manual mode "
         "during the handoff and returns to automation with the same profile when the user finishes. First open the exact login page "
         "in the local browser with browser_exec. The tool shows the authenticated takeover link and "
@@ -20,6 +23,7 @@ SCHEMA = {
     "parameters": {
         "type": "object",
         "properties": {
+            "mcp_server": {"type": "string", "description": "Exact configured MCP server name for OAuth only."},
             "reason": {"type": "string", "maxLength": 240,
                        "description": "Short instructions for the user in their language. Do not include secrets."},
         },
@@ -104,6 +108,12 @@ def handle(args, *, session_id=None, conversation_id=None, task_id=None, turn_id
     if not isinstance(reason, str) or not reason.strip() or len(reason) > 240:
         return reply("error", message="Describe briefly what the user should do.")
     home = state.profile_home(get_hermes_home())
+    if "mcp_server" in args:
+        from . import mcp
+        url = mcp.issue(home, args["mcp_server"])
+        if not url:
+            return reply("unavailable", message="No browser OAuth link available for this MCP server.")
+        return reply("requested", url=url, message="Show this exact one-time link. Verify access after sign-in.")
     if origin and home:
         _recover_expired_lease(home)
     if not origin or not home or not browser_is_ready(home):

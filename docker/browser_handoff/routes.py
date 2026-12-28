@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import read_markers, state
+from . import mcp, read_markers, state
 from .manual_browser import CLOSE_TIMEOUT, START_TIMEOUT, ManualBrowser
 
 router = APIRouter()
@@ -158,6 +158,8 @@ def page(request: Request, ident: str):
     active = entry and entry["status"] == "pending" and entry["expires"] > time.time()
     lang = "cs" if request.headers.get("accept-language", "").split(",")[0].lower().startswith("cs") else "en"
     text = TEXT[lang]
+    if not entry and (link := mcp.lookup(ident)):
+        return mcp.page(link, lang, HEADERS)
     heading = text["title"] if active else text["expired_title"]
     if active:
         body = f"""
@@ -203,6 +205,12 @@ def page(request: Request, ident: str):
 {script}</head>
 <body><main {attributes}><header class="brand">HobCrew</header>{body}</main></body></html>""",
                         status_code=200 if active else 410, headers=HEADERS)
+
+
+@router.post(API + "/{ident}/mcp")
+async def start_mcp(request: Request, ident: str):
+    _authorize(request, write=True)
+    return await mcp.begin(request, ident, HEADERS)
 
 
 @router.post(API + "/{ident}/claim")
