@@ -21,10 +21,14 @@ def origin():
     return _https_origin(os.getenv("HOBCREW_HANDOFF_ORIGIN", ""))
 
 
+def proxy_origin():
+    return _https_origin(os.getenv("HOBCREW_HANDOFF_PUBLIC_ORIGIN", ""))
+
+
 def public_origin():
     # Behind a reverse proxy, the URL sent to the user can differ from
     # the origin the Webapp checks on incoming requests.
-    return _https_origin(os.getenv("HOBCREW_HANDOFF_PUBLIC_ORIGIN", "")) or origin()
+    return proxy_origin() or origin()
 
 
 def _https_origin(value):
@@ -71,6 +75,10 @@ def transaction():
             home TEXT NOT NULL, conversation TEXT NOT NULL, turn_id TEXT NOT NULL,
             request_id TEXT NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
             PRIMARY KEY (home, conversation, turn_id)
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS mcp_links (
+            id TEXT PRIMARY KEY, home TEXT NOT NULL, server TEXT NOT NULL,
+            host TEXT NOT NULL, expires REAL NOT NULL
         )""")
         db.execute("BEGIN IMMEDIATE")
         yield db

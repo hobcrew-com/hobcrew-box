@@ -320,6 +320,21 @@ docker exec -u 1000:1000 -e HOME=/opt/data hermes hermes computer-use screen sta
 - The bot's desktop state and browser profile are in `bot-desktop/` in the
   data directory, and so in the backup.
 
+### Sign in to an existing MCP server
+
+For an HTTPS server using browser OAuth, the bot can call
+`hobcrew_browser_handoff` with `mcp_server` set to the configured server name
+and a short `reason`. Share only the link returned for that request. Each
+new link replaces the previous one for this profile and server. The link
+expires in ten minutes. Signing in to the crew and choosing **Continue to
+sign in** starts the Webapp's normal authorization flow in your browser.
+
+Behind a proxy, set `HOBCREW_HANDOFF_PUBLIC_ORIGIN` to the public HTTPS
+origin. By default the Webapp then receives the provider's response at
+`/api/mcp/oauth/callback/<URL-encoded server name>`. Explicit OAuth redirect
+URIs still take precedence. Check those registrations after a hostname or
+server name change. Remove any fixed sign-in links from bot instructions.
+
 ### One-time browser handoff
 
 When a site needs a person to sign in, the bot opens the page and asks for

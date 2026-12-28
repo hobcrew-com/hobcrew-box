@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -14,8 +15,9 @@ from fastapi import FastAPI, Request, WebSocket
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from hobcrew_browser_handoff import routes, state, tool
+from hobcrew_browser_handoff import mcp, routes, state, tool
 from bots.desktop import lease
+from hermes_cli import mcp_config
 
 ORIGIN = "https://crew.example.test"
 
@@ -187,6 +189,78 @@ class WebTests(HandoffCase):
         self.enterContext(patch("hermes_cli.browser_credential.generation", return_value="current"))
         self.enterContext(patch("hermes_cli.browser_credential.is_current", return_value=True))
         self.headers = {"origin": ORIGIN, "x-test-user": "owner"}
+
+    def mcp_link(self, server="calendar"):
+        result = json.loads(tool.handle({"reason": "Connect", "mcp_server": server}))
+        return result.get("url")
+
+    def test_mcp_link_is_bound_to_server_profile_and_expiry(self):
+        servers = {"calendar": {"url": "https://calendar.test/mcp"},
+                   "local": {"command": "local"}, "key": {"url": ORIGIN, "headers": {"X-Key": "x"}}}
+        with patch.object(mcp_config, "_get_mcp_servers", return_value=servers):
+            for name in ("local", "key", "missing", "../calendar"):
+                self.assertIsNone(self.mcp_link(name))
+            old = self.mcp_link()
+            url = self.mcp_link()
+            self.assertEqual(self.client.get(old, headers=self.headers).status_code, 410)
+            self.assertEqual(self.client.get(url).status_code, 401)
+            self.assertIn("calendar.test", self.client.get(url, headers=self.headers).text)
+            path = "/api/browser-handoff/" + url.split("/")[-1] + "/mcp"
+            self.assertEqual(self.client.post(path, headers={**self.headers, "origin": "https://other.test"}).status_code, 403)
+            with patch("hermes_constants.get_hermes_home", return_value=self.home / "profiles" / "other"):
+                self.assertEqual(self.client.post(path, headers=self.headers).status_code, 410)
+            stale = self.mcp_link()
+            with patch.object(time, "time", return_value=time.time() + state.LINK_TTL + 1):
+                self.assertEqual(self.client.get(stale, headers=self.headers).status_code, 410)
+
+    def test_named_mcp_profile_uses_its_own_config(self):
+        from hermes_constants import set_hermes_home_override, reset_hermes_home_override
+
+        home = self.home / "profiles" / "research"
+        home.mkdir(parents=True)
+        config = home / "config.yaml"
+        config.write_text("mcp_servers:\n  notes:\n    auth: oauth\n    url: https://notes.test/mcp\n")
+        with patch("hermes_cli.profiles._get_profiles_root", return_value=home.parent):
+            token = set_hermes_home_override(str(home))
+            try:
+                url = mcp.issue(home, "notes")
+            finally:
+                reset_hermes_home_override(token)
+            link = mcp.lookup(url.split("/")[-1])
+            self.assertEqual(mcp._profile(link), "research")
+            self.assertEqual(link["host"], "notes.test")
+            with patch.object(mcp, "_server_host", return_value="changed.test"):
+                with self.assertRaises(routes.HTTPException) as refused:
+                    mcp._profile(link)
+                self.assertEqual(refused.exception.status_code, 410)
+
+    def test_mcp_uses_native_oauth_and_public_callback_once(self):
+        from hermes_cli.web_routers import mcp as native
+        from hermes_cli.web_server_mcp import _mcp_oauth_flows
+        public = "https://public.example.test"
+        servers = {name: {"url": f"https://{name}.example/mcp", "auth": "oauth"}
+                   for name in ("calendar", "notes")}
+        def worker(flow, cfg):
+            asyncio.run(flow.publish_authorization_url("https://id.example/authorize?state=" + flow.flow_id))
+        with (patch.dict(os.environ, {"HOBCREW_HANDOFF_PUBLIC_ORIGIN": public}),
+              patch.object(mcp_config, "_get_mcp_servers", return_value=servers),
+              patch.object(native, "_run_dashboard_mcp_oauth", side_effect=worker),
+              patch.dict(_mcp_oauth_flows, {}, clear=True)):
+            for name in servers:
+                url = self.mcp_link(name)
+                self.assertRegex(url, "^" + public + "/browser-handoff/[0-9a-f]{32}$")
+                path = "/api/browser-handoff/" + url.split("/")[-1] + "/mcp"
+                self.assertEqual(self.client.get(url, headers=self.headers).status_code, 200)
+                response = self.client.post(path, headers=self.headers)
+                self.assertEqual(response.status_code, 200, response.text)
+                flow = _mcp_oauth_flows[response.json()["url"].split("state=")[1]]
+                self.assertEqual(flow.server_name, name)
+                self.assertEqual(flow.hermes_home, str(self.home))
+                self.assertEqual(flow.redirect_uri, public + "/api/mcp/oauth/callback/" + name)
+                self.assertEqual(self.client.post(path, headers=self.headers).status_code, 410)
+                self.assertEqual(asyncio.run(native.mcp_oauth_callback(name, "code", "wrong")).status_code, 404)
+                self.assertEqual(asyncio.run(native.mcp_oauth_callback(name, "code", flow.flow_id)).status_code, 200)
+                self.assertEqual(asyncio.run(native.mcp_oauth_callback(name, "code", flow.flow_id)).status_code, 409)
 
     def start_rfb(self):
         manual = self.enterContext(patch.object(routes, "ManualBrowser")).return_value

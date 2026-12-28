@@ -158,6 +158,7 @@ button:focus-visible,
 }
 
 button svg { width: 1.2em; height: 1.2em; flex: none; }
+.intro + button.primary { margin-top: 1.25rem; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 

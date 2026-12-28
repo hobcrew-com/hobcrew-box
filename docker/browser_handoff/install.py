@@ -19,6 +19,15 @@ def install(root):
         "from hobcrew_browser_handoff.routes import router as _hobcrew_handoff_router\n"
         "app.include_router(_hobcrew_handoff_router)",
     )
+    # The Webapp listener can have an internal TLS name behind the crew proxy.
+    # Leave explicit OAuth client redirects and the loopback dashboard alone.
+    replace_once(cli / "web_routers" / "mcp.py",
+                 "    public_url = resolve_public_url(request.app.state)",
+                 "    from hobcrew_browser_handoff import state as handoff_state\n"
+                 "    from hermes_cli.web_server_surface import surface\n"
+                 "    if surface(request.app.state) == 'webapp' and (proxy := handoff_state.proxy_origin()):\n"
+                 "        return proxy + suffix\n"
+                 "    public_url = resolve_public_url(request.app.state)")
     defaults = cli / "config_defaults.py"
     replace_once(defaults, "from hermes_cli.config_defaults_auxiliary import _aux",
                  "import os\n\nfrom hermes_cli.config_defaults_auxiliary import _aux")
