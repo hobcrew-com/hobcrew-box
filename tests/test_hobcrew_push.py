@@ -35,13 +35,13 @@ class ActivityPushTest(unittest.TestCase):
                 "crewId": self.crew,
                 "profile": "researcher",
                 "eventId": hashlib.sha256(b"a\0b").hexdigest(),
-            }))
+            }, ""))
             self.assertEqual(enqueue.call_args_list[1].args, (self.url, self.key, {
                 "crewId": self.crew,
                 "profile": "researcher",
                 "eventId": hashlib.sha256(b"clarify\0a\0c").hexdigest(),
                 "kind": "clarify",
-            }))
+            }, "private"))
 
     def test_only_successful_hobcrew_replies_produce_generic_alerts(self):
         hooks = {}
@@ -75,7 +75,31 @@ class ActivityPushTest(unittest.TestCase):
                 "profile": "researcher",
                 "eventId": hashlib.sha256(b"reply\0a\0ok").hexdigest(),
                 "kind": "reply",
-            })
+            }, "private reply")
+
+    def test_relay_must_opt_in_before_preview_leaves_device(self):
+        import json
+        import sys
+        from unittest.mock import MagicMock
+        transport = MagicMock()
+        with patch.dict(sys.modules, {"hermes_cli.urllib_security": transport}):
+            for result in (b'{}', b'{"preview":false}', b'{"preview":true}'):
+                send = transport.open_credentialed_url
+                send.reset_mock()
+                send.return_value.__enter__.return_value.read.return_value = result
+                hobcrew_push._deliver(self.url, self.key, {"profile": "cto"}, "private")
+                probe, delivery = [json.loads(c.args[0].data) for c in send.call_args_list]
+                self.assertEqual(probe, {"profile": "cto", "checkPreview": True})
+                self.assertEqual("preview" in delivery, result == b'{"preview":true}')
+        self.assertEqual(hobcrew_push._preview('[Cronjob "x" output]'), "")
+        self.assertEqual(len(hobcrew_push._preview("x" * 150)), 140)
+
+    def test_unconfigured_box_registers_no_hooks(self):
+        from unittest.mock import Mock
+        ctx = Mock()
+        with patch.dict("os.environ", {}, clear=True):
+            hobcrew_push.register(ctx)
+        ctx.register_hook.assert_not_called()
 
     def test_configuration_rejects_non_https_and_wrong_route(self):
         with patch.dict("os.environ", {

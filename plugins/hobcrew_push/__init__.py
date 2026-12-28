@@ -1,4 +1,4 @@
-"""Forward generic chat activity from the owning Hermes profile to the HobCrew relay."""
+"""Forward chat activity from the owning Hermes profile to the HobCrew relay."""
 
 from __future__ import annotations
 
@@ -52,9 +52,35 @@ def _turn_client():
     return turn_client()
 
 
-def _deliver(url, key, payload):
+def _preview(value):
+    if not isinstance(value, str) or "[cronjob" in value.lower():
+        return ""
+    text = re.sub(r"\s+", " ", value).strip()
+    return text if len(text) <= 140 else text[:139] + "…"
+
+
+def _allows_preview(url, key, payload):
     from hermes_cli.urllib_security import open_credentialed_url
 
+    # Old relays reject this extra field. Never send text on an ambiguous response.
+    request = Request(url, data=json.dumps({**payload, "checkPreview": True}).encode(),
+                      headers={"Authorization": "Bearer " + key,
+                               "Content-Type": "application/json"}, method="POST")
+    try:
+        with open_credentialed_url(request, timeout=3) as response:
+            return json.loads(response.read(256)).get("preview") is True
+    except HTTPError as error:
+        error.close()
+    except (URLError, TimeoutError, ValueError, AttributeError):
+        pass
+    return False
+
+
+def _deliver(url, key, payload, preview=""):
+    from hermes_cli.urllib_security import open_credentialed_url
+
+    if preview and _allows_preview(url, key, payload):
+        payload = {**payload, "preview": preview}
     request = Request(url, data=json.dumps(payload).encode(), headers={
         "Authorization": "Bearer " + key,
         "Content-Type": "application/json",
@@ -82,14 +108,15 @@ def _drain():
         except Exception:
             logger.warning("Could not deliver the HobCrew activity notification.")
         finally:
+            del job
             _queue.task_done()
 
 
-def _enqueue(url, key, payload):
+def _enqueue(url, key, payload, preview):
     global _worker
     with _lock:
         try:
-            _queue.put_nowait((url, key, payload))
+            _queue.put_nowait((url, key, payload, preview))
         except Full:
             logger.warning("HobCrew activity notification queue is full.")
             return
@@ -104,11 +131,11 @@ def register(ctx):
         return
     url, crew_id, key = config
 
-    # Only track that the turn produced a reply. Never retain the reply text.
+    # Keep only a bounded excerpt until the turn completes.
     replies = {}
     replies_lock = Lock()
 
-    def queue_activity(kind, session_id, source_id):
+    def queue_activity(kind, session_id, source_id, preview):
         profile = _bot_profile(session_id)
         if profile:
             event_key = (f"{session_id}\0{source_id}" if kind == "approval"
@@ -120,11 +147,13 @@ def register(ctx):
             }
             if kind != "approval":
                 payload["kind"] = kind
-            _enqueue(url, key, payload)
+            _enqueue(url, key, payload, preview)
 
-    def on_prompt(*, kind, session_id, prompt_id, **_):
+    def on_prompt(*, kind, session_id, prompt_id, params=None, **_):
         if kind in ("approval", "clarify") and session_id and prompt_id:
-            queue_activity(kind, session_id, prompt_id)
+            data = params if isinstance(params, dict) else {}
+            text = (data.get("description") if kind == "approval" else data.get("question"))
+            queue_activity(kind, session_id, prompt_id, _preview(text))
 
     def on_reply(*, session_id="", turn_id=None, assistant_response="", **_):
         if (not session_id or not turn_id or not isinstance(assistant_response, str)
@@ -134,16 +163,16 @@ def register(ctx):
         if not client or client.get("name") != "hobcrew":
             return
         with replies_lock:
-            replies[(session_id, turn_id)] = True
+            replies[(session_id, turn_id)] = _preview(assistant_response)
             if len(replies) > 128:
                 replies.pop(next(iter(replies)))
 
     def on_turn_end(*, session_id="", turn_id=None, completed=False,
                     failed=False, interrupted=False, **_):
         with replies_lock:
-            has_reply = replies.pop((session_id, turn_id), False)
-        if has_reply and completed and not (failed or interrupted):
-            queue_activity("reply", session_id, turn_id)
+            preview = replies.pop((session_id, turn_id), None)
+        if preview is not None and completed and not (failed or interrupted):
+            queue_activity("reply", session_id, turn_id, preview)
 
     ctx.register_hook("on_session_prompt", on_prompt)
     ctx.register_hook("post_llm_call", on_reply)
