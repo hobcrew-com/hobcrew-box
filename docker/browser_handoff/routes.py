@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import mcp, read_markers, state
+from . import mcp, mcp_result, read_markers, state
 from .manual_browser import CLOSE_TIMEOUT, START_TIMEOUT, ManualBrowser
 
 router = APIRouter()
@@ -140,6 +140,12 @@ def sync_reads(request: Request, body: read_markers.ReadMarkers):
     principal = _authorize(request, write=True)
     markers = read_markers.exchange(principal, body.markers)
     return JSONResponse({"markers": markers}, headers={"Cache-Control": "no-store"})
+
+
+@router.get(mcp_result.CSS)
+def mcp_stylesheet():
+    return FileResponse(ASSETS / "mcp-result.css", media_type="text/css",
+                        headers={"X-Content-Type-Options": "nosniff"})
 
 
 @router.get(PUBLIC + "/assets/{asset:path}")

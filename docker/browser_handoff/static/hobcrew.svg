@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-labelledby="title">
+  <title id="title">HobCrew</title>
+  <path fill="#FFAC02" d="M21 53C26 37 39 20 54 13C62 9 72 8 78 14C81 17 83 21 83 24C83 27 80 28 77 26C74 24 69 24 68 27C67 29 69 32 72 36C77 42 80 48 81 54L21 61Z"/>
+  <path fill="#39A9E4" d="M51 43C65 43 76 47 81 54C86 61 89 68 88 75C87 86 75 92 59 93C44 94 28 92 20 85C10 77 12 65 19 55C25 47 38 43 51 43Z"/>
+  <circle cx="43" cy="62" r="3.6" fill="#232723"/>
+  <circle cx="60" cy="62" r="3.6" fill="#232723"/>
+</svg>

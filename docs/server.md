@@ -329,6 +329,12 @@ new link replaces the previous one for this profile and server. The link
 expires in ten minutes. Signing in to the crew and choosing **Continue to
 sign in** starts the Webapp's normal authorization flow in your browser.
 
+The [mobile](images/mcp-confirmation-mobile.png) and
+[desktop](images/mcp-confirmation-desktop.png) confirmation pages acknowledge
+that Hermes received your permission. The connection may still be in progress.
+Use **Back to Hobs** on a device with the app installed, or close the tab
+and return to your chat. If the link has expired, ask the bot for a new one.
+
 Behind a proxy, set `HOBCREW_HANDOFF_PUBLIC_ORIGIN` to the public HTTPS
 origin. By default the Webapp then receives the provider's response at
 `/api/mcp/oauth/callback/<URL-encoded server name>`. Explicit OAuth redirect

@@ -28,6 +28,14 @@ def install(root):
                  "    if surface(request.app.state) == 'webapp' and (proxy := handoff_state.proxy_origin()):\n"
                  "        return proxy + suffix\n"
                  "    public_url = resolve_public_url(request.app.state)")
+    # Keep Hermes' callback implementation intact. Register a Webapp presentation
+    # wrapper at the same path and expose only its fixed, cookie-free stylesheet.
+    replace_once(cli / "web_routers" / "mcp.py",
+                 '@router.get("/api/mcp/oauth/callback/{server_name:path}")',
+                 'from hobcrew_browser_handoff.mcp_result import callback as _hobcrew_callback\n'
+                 'router.get("/api/mcp/oauth/callback/{server_name:path}")(_hobcrew_callback)\n\n')
+    replace_once(cli / "dashboard_auth" / "public_paths.py", '    "/api/health",',
+                 '    "/api/health",\n    "/api/hobcrew/mcp-result.css",')
     defaults = cli / "config_defaults.py"
     replace_once(defaults, "from hermes_cli.config_defaults_auxiliary import _aux",
                  "import os\n\nfrom hermes_cli.config_defaults_auxiliary import _aux")

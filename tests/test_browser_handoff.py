@@ -262,6 +262,62 @@ class WebTests(HandoffCase):
                 self.assertEqual(asyncio.run(native.mcp_oauth_callback(name, "code", flow.flow_id)).status_code, 200)
                 self.assertEqual(asyncio.run(native.mcp_oauth_callback(name, "code", flow.flow_id)).status_code, 409)
 
+    def test_return_page_handles_success_and_errors_without_disclosing_credentials(self):
+        from fastapi.responses import HTMLResponse
+        from hermes_cli.web_routers import mcp as native
+        from hobcrew_browser_handoff import mcp_result
+
+        app = FastAPI()
+        app.state.ui_surface = "webapp"
+        app.include_router(native.router)
+        client = TestClient(app)
+        for status, error, heading in (
+            (200, "", "Souhlas jsme přijali"),
+            (400, "access_denied", "Přihlášení zrušeno"),
+            (400, "invalid_request", "Přihlášení se nezdařilo"),
+            (404, "", "Odkaz už není aktivní"),
+            (409, "", "Odkaz už není aktivní"),
+        ):
+            with self.subTest(status=status, error=error), patch.object(
+                    native, "mcp_oauth_callback", return_value=HTMLResponse("original", status_code=status)
+            ) as handler:
+                query = dict(code="private-code", state="private-state", error=error, iss="private-issuer")
+                result = client.get("/api/mcp/oauth/callback/%3Ctest%3E", params=query,
+                                    headers={"accept-language": "cs-CZ,cs;q=0.9"})
+                handler.assert_awaited_once_with("<test>", **query)
+                self.assertEqual(result.status_code, status)
+                self.assertIn(heading, result.text)
+                self.assertIn(mcp_result.CSS, result.text)
+                self.assertIn('href="hobcrew://mcp/complete"', result.text)
+                self.assertNotIn("private-", result.text)
+                self.assertNotIn("<test>", result.text)
+                if status == 200:
+                    self.assertIn("&lt;test&gt;", result.text)
+                self.assertEqual(result.headers["referrer-policy"], "no-referrer")
+                self.assertEqual(result.headers["cache-control"], "no-store")
+                self.assertIn("frame-ancestors 'none'", result.headers["content-security-policy"])
+
+    def test_anonymous_callback_can_load_only_public_result_styles(self):
+        from hermes_cli.web_server import app
+        from hobcrew_browser_handoff import mcp_result
+
+        with patch.object(app.state, "ui_surface", "webapp", create=True), \
+                patch.object(app.state, "auth_required", True, create=True):
+            client = TestClient(app, base_url="https://localhost", follow_redirects=False)
+            result = client.get("/api/mcp/oauth/callback/expired")
+            self.assertEqual(result.status_code, 404)
+            self.assertIn("Link no longer active", result.text)
+            css = client.get(mcp_result.CSS)
+            self.assertEqual(css.status_code, 200)
+            self.assertTrue(css.headers["content-type"].startswith("text/css"))
+            self.assertEqual(client.get("/api/mcp/servers").status_code, 401)
+            self.assertNotEqual(client.get("/browser-handoff/assets/viewer.js").status_code, 200)
+        with patch.object(app.state, "ui_surface", "dashboard", create=True):
+            result = client.get("/api/mcp/oauth/callback/expired")
+            self.assertEqual(result.status_code, 404)
+            self.assertNotIn("hobcrew://", result.text)
+            self.assertIn("Sign-in link expired", result.text)
+
     def start_rfb(self):
         manual = self.enterContext(patch.object(routes, "ManualBrowser")).return_value
 
