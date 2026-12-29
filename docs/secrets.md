@@ -152,3 +152,45 @@ The plugin masks what reaches the model; it is no wall against the Hobs.
 Their commands run as the same user that reads the files, so a Hob told to
 could still send a value out over the network. Give a Hob only what its job
 needs.
+
+## Renewing an installed OAuth application
+
+Ask the Hob that owns the existing connection to renew it. The Hob should
+first try the integration's normal refresh. If a new grant is needed, the
+`hobcrew_browser_handoff` tool accepts `renew_app` (provider ID), `reason`
+and an optional `auth_folder` relative to that profile. Use `.` or a directory
+under `shared/`. A shared connection at the root belongs to the main profile.
+Existing MCP connections continue to use `mcp_server`.
+
+The signed-in owner opens a ten-minute link, signs in to the original
+account in another tab, then pastes the full redirect address into the
+Box form. A loopback address can show a browser error after approval.
+Never paste that address into chat or save it as an app secret. The live
+tool waits up to one minute. After that, confirm in chat and ask the Hob
+to verify the connection. Restarting the Webapp invalidates an open form.
+
+The built-in provider ID is `google`. An administrator can add compatible
+providers in `instance/secrets/apps/oauth-providers.json` and restart the
+gateway. Keep this file under administrator control. It determines where
+client credentials are sent. It contains public configuration only.
+
+```json
+{
+  "example": {
+    "label": "Example",
+    "authorize": "https://accounts.example.org/authorize",
+    "token": "https://accounts.example.org/token",
+    "redirect": "http://127.0.0.1:8123/callback"
+  }
+}
+```
+
+The client must already support authorization code with PKCE S256, the
+registered loopback redirect, form-based client authentication and a new
+refresh token on consent. Box reads `<id>_client_secret.json` (an `installed`
+object with `client_id`, optional `client_secret`, and matching `token_uri`)
+and `<id>_token.json` (authorized-user format with matching `client_id`
+and a nonempty `scopes` array). Box asks for those scopes and replaces
+only that token file with the new grant. The tool receives a status.
+The redirect and code do not go into the request database. This flow
+does not create new clients or support arbitrary shell handlers.

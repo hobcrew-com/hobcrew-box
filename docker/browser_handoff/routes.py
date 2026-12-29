@@ -14,14 +14,14 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import mcp, mcp_result, read_markers, state
+from . import authorization, mcp, mcp_result, read_markers, state
 from .manual_browser import CLOSE_TIMEOUT, START_TIMEOUT, ManualBrowser
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 PUBLIC = "/browser-handoff"
 API = "/api/browser-handoff"
-ASSETS = Path(__file__).parent / "static"
+ASSETS = Path(__file__).resolve().parent / "static"
 HEADERS = {
     "Cache-Control": "no-store",
     "Referrer-Policy": "no-referrer",
@@ -159,13 +159,17 @@ async def asset(request: Request, asset: str):
 
 @router.get(PUBLIC + "/{ident}")
 def page(request: Request, ident: str):
-    _authorize(request)
+    principal = _authorize(request)
     entry = state.lookup(ident)
     active = entry and entry["status"] == "pending" and entry["expires"] > time.time()
     lang = "cs" if request.headers.get("accept-language", "").split(",")[0].lower().startswith("cs") else "en"
     text = TEXT[lang]
     if not entry and (link := mcp.lookup(ident)):
         return mcp.page(link, lang, HEADERS)
+    if not entry and (link := authorization.lookup(ident)):
+        if link["status"] != "pending":
+            return authorization.result(link, lang, HEADERS)
+        return authorization.page(link, principal, lang, HEADERS)
     heading = text["title"] if active else text["expired_title"]
     if active:
         body = f"""
@@ -211,6 +215,20 @@ def page(request: Request, ident: str):
 {script}</head>
 <body><main {attributes}><header class="brand">HobCrew</header>{body}</main></body></html>""",
                         status_code=200 if active else 410, headers=HEADERS)
+
+
+@router.post(API + "/{ident}/authorize")
+async def authorize_account(request: Request, ident: str):
+    principal = _authorize(request, write=True)
+    if request.headers.get("content-type", "").split(";")[0] != "text/plain":
+        raise HTTPException(415)
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 16384:
+            raise HTTPException(413)
+        body.extend(chunk)
+    await run_in_threadpool(authorization.finish, ident, principal, body)
+    return JSONResponse({"status": "completed"}, headers=HEADERS)
 
 
 @router.post(API + "/{ident}/mcp")

@@ -4,11 +4,13 @@ import http.client
 import json
 import time
 
-from . import state
+from . import authorization, state
 
 SCHEMA = {
     "name": "hobcrew_browser_handoff",
     "description": (
+        "For an existing installed app use renew_app and optionally auth_folder. "
+        "Only for user-requested renewal. It can announce the link and wait. If a link is returned, send it once. "
         "For OAuth sign-in to an existing HTTPS MCP server, supply mcp_server and reason. "
         "Only on user request. Send the exact returned link once. Never compose or reuse a URL. "
         "This does not require opening Chromium. For all other requests: "
@@ -23,6 +25,10 @@ SCHEMA = {
     "parameters": {
         "type": "object",
         "properties": {
+            "renew_app": {"type": "string", "enum": sorted(authorization.PROVIDERS),
+                          "description": "Existing installed app. ID is the prefix in <id>_token.json."},
+            "auth_folder": {"type": "string", "description": "Existing credential directory relative to this profile, "
+                            "either . (default) or shared/<folder>/... . Never pass credentials or a URL."},
             "mcp_server": {"type": "string", "description": "Exact configured MCP server name for OAuth only."},
             "reason": {"type": "string", "maxLength": 240,
                        "description": "Short instructions for the user in their language. Do not include secrets."},
@@ -108,6 +114,34 @@ def handle(args, *, session_id=None, conversation_id=None, task_id=None, turn_id
     if not isinstance(reason, str) or not reason.strip() or len(reason) > 240:
         return reply("error", message="Describe briefly what the user should do.")
     home = state.profile_home(get_hermes_home())
+    if "renew_app" in args or "auth_folder" in args:
+        if "mcp_server" in args:
+            return reply("error", message="Select one authorization method.")
+        url = authorization.issue(home, args.get("renew_app"), args.get("auth_folder", "."))
+        if not url:
+            return reply("unavailable", message="Check the supported provider and existing profile folder. "
+                         "Do not request a callback in chat or store it as a credential.")
+        if (conversation_id or session_id) and _announce((conversation_id, session_id), url):
+            ident = url.rsplit("/", 1)[-1]
+            until = time.monotonic() + 60
+            while time.monotonic() < until:
+                current = authorization.lookup(ident)
+                if not current:
+                    return reply("expired")
+                if current["status"] == "completed":
+                    return reply("completed", message="Verify access using the original integration.")
+                if current["status"] == "cancelled":
+                    return reply("cancelled")
+                if current["status"] == "failed":
+                    return reply("failed", message="Renewal did not finish. Check access before retrying.")
+                if is_interrupted():
+                    authorization.cancel(ident)
+                    return reply("cancelled")
+                time.sleep(0.75)
+            return reply("still_waiting", message="Link already shown. Wait for the user to confirm, "
+                         "then verify access with the original integration. Do not send another link.")
+        return reply("requested", url=url, message="Show this link once. After confirmation verify access "
+                     "with the original integration. Do not start a parallel sign-in.")
     if "mcp_server" in args:
         from . import mcp
         url = mcp.issue(home, args["mcp_server"])
