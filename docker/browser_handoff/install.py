@@ -21,13 +21,18 @@ def install(root):
     )
     # The Webapp listener can have an internal TLS name behind the crew proxy.
     # Leave explicit OAuth client redirects and the loopback dashboard alone.
-    replace_once(cli / "web_routers" / "mcp.py",
-                 "    public_url = resolve_public_url(request.app.state)",
+    # Wrap the stable function signature, keeping Hermes' URL resolution intact
+    # whether it uses resolve_public_url (1.1.2) or browser_base (1.1.3).
+    signature = "def _mcp_oauth_callback_url(request: Request, server_name: str) -> str:"
+    replace_once(cli / "web_routers" / "mcp.py", signature,
+                 signature + "\n"
+                 "    from urllib.parse import quote\n"
                  "    from hobcrew_browser_handoff import state as handoff_state\n"
                  "    from hermes_cli.web_server_surface import surface\n"
                  "    if surface(request.app.state) == 'webapp' and (proxy := handoff_state.proxy_origin()):\n"
-                 "        return proxy + suffix\n"
-                 "    public_url = resolve_public_url(request.app.state)")
+                 "        return proxy + '/api/mcp/oauth/callback/' + quote(server_name, safe='')\n"
+                 "    return _native_mcp_oauth_callback_url(request, server_name)\n\n\n"
+                 "def _native_mcp_oauth_callback_url(request: Request, server_name: str) -> str:")
     # Keep Hermes' callback implementation intact. Register a Webapp presentation
     # wrapper at the same path and expose only its fixed, cookie-free stylesheet.
     replace_once(cli / "web_routers" / "mcp.py",
