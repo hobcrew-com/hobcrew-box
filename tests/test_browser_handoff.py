@@ -55,6 +55,17 @@ class StateTests(HandoffCase):
             with patch.dict(os.environ, {"HOBCREW_HANDOFF_ORIGIN": unsafe}):
                 self.assertIsNone(state.origin())
 
+    def test_handoff_cannot_take_control_from_an_existing_viewer(self):
+        profile = str(self.home)
+        current = lease.acquire("owner", profile_key=profile)
+        blocked = lease.acquire("hobcrew-test", profile_key=profile, unless_human=True)
+        self.assertEqual(blocked.viewer_id, "owner")
+        self.assertEqual(blocked.epoch, current.epoch)
+        lease.release("owner", profile_key=profile)
+        acquired = lease.acquire("hobcrew-test", profile_key=profile, unless_human=True)
+        self.assertEqual(acquired.viewer_id, "hobcrew-test")
+        lease.release("hobcrew-test", profile_key=profile)
+
     def test_only_one_claim_wins(self):
         ident = self.create()
         with ThreadPoolExecutor(6) as pool:
@@ -234,9 +245,33 @@ class WebTests(HandoffCase):
                     mcp._profile(link)
                 self.assertEqual(refused.exception.status_code, 410)
 
+    def test_callback_proxy_is_only_used_by_the_webapp(self):
+        from hermes_cli.web_routers.mcp import _mcp_oauth_callback_url
+
+        app = FastAPI()
+        app.state.listener_public_url = "https://local.example.test/prefix"
+        request = Request({"type": "http", "app": app})
+        proxy = "https://proxy.example.test:8443"
+        for surface, configured, expected in (
+            ("webapp", proxy, proxy),
+            ("webapp", "", app.state.listener_public_url),
+            ("webapp", "http://invalid.test", app.state.listener_public_url),
+            ("dashboard", proxy, app.state.listener_public_url),
+        ):
+            with self.subTest(surface=surface, configured=configured), patch.dict(
+                os.environ, {"HOBCREW_HANDOFF_PUBLIC_ORIGIN": configured}
+            ):
+                app.state.ui_surface = surface
+                self.assertEqual(_mcp_oauth_callback_url(request, "a/b c"),
+                                 expected + "/api/mcp/oauth/callback/a%2Fb%20c")
+
     def test_mcp_uses_native_oauth_and_public_callback_once(self):
         from hermes_cli.web_routers import mcp as native
         from hermes_cli.web_server_mcp import _mcp_oauth_flows
+        app = FastAPI()
+        app.state.ui_surface = "webapp"
+        app.include_router(native.router)
+        callbacks = self.enterContext(TestClient(app))
         public = "https://public.example.test"
         servers = {name: {"url": f"https://{name}.example/mcp", "auth": "oauth"}
                    for name in ("calendar", "notes")}
@@ -258,9 +293,10 @@ class WebTests(HandoffCase):
                 self.assertEqual(flow.hermes_home, str(self.home))
                 self.assertEqual(flow.redirect_uri, public + "/api/mcp/oauth/callback/" + name)
                 self.assertEqual(self.client.post(path, headers=self.headers).status_code, 410)
-                self.assertEqual(asyncio.run(native.mcp_oauth_callback(name, "code", "wrong")).status_code, 404)
-                self.assertEqual(asyncio.run(native.mcp_oauth_callback(name, "code", flow.flow_id)).status_code, 200)
-                self.assertEqual(asyncio.run(native.mcp_oauth_callback(name, "code", flow.flow_id)).status_code, 409)
+                callback = "/api/mcp/oauth/callback/" + name
+                for token, status in (("wrong", 404), (flow.flow_id, 200), (flow.flow_id, 409)):
+                    result = callbacks.get(callback, params={"code": "code", "state": token})
+                    self.assertEqual(result.status_code, status, result.text)
 
     def test_return_page_handles_success_and_errors_without_disclosing_credentials(self):
         from fastapi.responses import HTMLResponse
@@ -279,12 +315,16 @@ class WebTests(HandoffCase):
             (409, "", "Odkaz už není aktivní"),
         ):
             with self.subTest(status=status, error=error), patch.object(
-                    native, "mcp_oauth_callback", return_value=HTMLResponse("original", status_code=status)
+                    native, "mcp_oauth_callback", autospec=True, return_value=HTMLResponse("original", status_code=status)
             ) as handler:
                 query = dict(code="private-code", state="private-state", error=error, iss="private-issuer")
                 result = client.get("/api/mcp/oauth/callback/%3Ctest%3E", params=query,
                                     headers={"accept-language": "cs-CZ,cs;q=0.9"})
-                handler.assert_awaited_once_with("<test>", **query)
+                handler.assert_awaited_once()
+                arguments = dict(handler.await_args.kwargs)
+                if "request" in arguments:
+                    self.assertIs(arguments.pop("request").app, app)
+                self.assertEqual(arguments, {"server_name": "<test>", **query})
                 self.assertEqual(result.status_code, status)
                 self.assertIn(heading, result.text)
                 self.assertIn(mcp_result.CSS, result.text)

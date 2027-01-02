@@ -21,13 +21,18 @@ def install(root):
     )
     # The Webapp listener can have an internal TLS name behind the crew proxy.
     # Leave explicit OAuth client redirects and the loopback dashboard alone.
-    replace_once(cli / "web_routers" / "mcp.py",
-                 "    public_url = resolve_public_url(request.app.state)",
+    # Wrap the stable function signature, keeping Hermes' URL resolution intact
+    # whether it uses resolve_public_url (1.1.2) or browser_base (1.1.3).
+    signature = "def _mcp_oauth_callback_url(request: Request, server_name: str) -> str:"
+    replace_once(cli / "web_routers" / "mcp.py", signature,
+                 signature + "\n"
+                 "    from urllib.parse import quote\n"
                  "    from hobcrew_browser_handoff import state as handoff_state\n"
                  "    from hermes_cli.web_server_surface import surface\n"
                  "    if surface(request.app.state) == 'webapp' and (proxy := handoff_state.proxy_origin()):\n"
-                 "        return proxy + suffix\n"
-                 "    public_url = resolve_public_url(request.app.state)")
+                 "        return proxy + '/api/mcp/oauth/callback/' + quote(server_name, safe='')\n"
+                 "    return _native_mcp_oauth_callback_url(request, server_name)\n\n\n"
+                 "def _native_mcp_oauth_callback_url(request: Request, server_name: str) -> str:")
     # Keep Hermes' callback implementation intact. Register a Webapp presentation
     # wrapper at the same path and expose only its fixed, cookie-free stylesheet.
     replace_once(cli / "web_routers" / "mcp.py",
@@ -67,11 +72,14 @@ def install(root):
         "    )",
     )
     lease = desktop / "lease.py"
-    replace_once(lease, 'def acquire(viewer_id: str, *, profile_key: Optional[str] = None, reason: str = "") -> Lease:',
-                 'def acquire(viewer_id: str, *, profile_key: Optional[str] = None, reason: str = "",\n'
-                 '            unless_human: bool = False) -> Lease:')
-    replace_once(lease, '        if lease.holder == HUMAN and lease.viewer_id == viewer_id:',
-                 '        if lease.holder == HUMAN and (lease.viewer_id == viewer_id or unless_human):')
+    # Keep Hermes' screen-specific ownership checks (1.1.3+) and make the
+    # handoff refuse an existing human owner under the same file lock.
+    replace_once(lease, 'def acquire(viewer_id: str, *, profile_key:',
+                 'def acquire(viewer_id: str, *, unless_human: bool = False, profile_key:')
+    owner_check = '        if lease.holder == HUMAN and lease.viewer_id == viewer_id'
+    replace_once(lease, owner_check,
+                 '        if unless_human and lease.holder == HUMAN:\n'
+                 '            return False\n' + owner_check)
     # The built-in Desktop observer normally stays connected during human control.
     # A Hobcrew sign-in is private to the short-lived viewer, so existing native
     # watchers must stop receiving frames too.

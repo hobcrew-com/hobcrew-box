@@ -1,6 +1,7 @@
 """Presentation only. Hermes validates and consumes the OAuth callback."""
 
 from html import escape
+from inspect import signature
 from pathlib import Path
 
 from fastapi import Request
@@ -40,7 +41,10 @@ async def callback(request: Request, server_name: str, code: str | None = None,
     from hermes_cli.web_routers.mcp import mcp_oauth_callback
     from hermes_cli.web_server_surface import surface
 
-    response = await mcp_oauth_callback(server_name, code=code, state=state, error=error, iss=iss)
+    # Hermes 1.1.3 needs the request to resolve callbacks owned by the gateway.
+    # Choose the signature before dispatch so a one-time code is never replayed.
+    context = {"request": request} if "request" in signature(mcp_oauth_callback).parameters else {}
+    response = await mcp_oauth_callback(server_name=server_name, code=code, state=state, error=error, iss=iss, **context)
     if surface(request.app.state) != "webapp":
         return response
 
