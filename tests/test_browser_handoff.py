@@ -55,6 +55,17 @@ class StateTests(HandoffCase):
             with patch.dict(os.environ, {"HOBCREW_HANDOFF_ORIGIN": unsafe}):
                 self.assertIsNone(state.origin())
 
+    def test_handoff_cannot_take_control_from_an_existing_viewer(self):
+        profile = str(self.home)
+        current = lease.acquire("owner", profile_key=profile)
+        blocked = lease.acquire("hobcrew-test", profile_key=profile, unless_human=True)
+        self.assertEqual(blocked.viewer_id, "owner")
+        self.assertEqual(blocked.epoch, current.epoch)
+        lease.release("owner", profile_key=profile)
+        acquired = lease.acquire("hobcrew-test", profile_key=profile, unless_human=True)
+        self.assertEqual(acquired.viewer_id, "hobcrew-test")
+        lease.release("hobcrew-test", profile_key=profile)
+
     def test_only_one_claim_wins(self):
         ident = self.create()
         with ThreadPoolExecutor(6) as pool:

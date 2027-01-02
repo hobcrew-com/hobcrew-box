@@ -72,11 +72,14 @@ def install(root):
         "    )",
     )
     lease = desktop / "lease.py"
-    replace_once(lease, 'def acquire(viewer_id: str, *, profile_key: Optional[str] = None, reason: str = "") -> Lease:',
-                 'def acquire(viewer_id: str, *, profile_key: Optional[str] = None, reason: str = "",\n'
-                 '            unless_human: bool = False) -> Lease:')
-    replace_once(lease, '        if lease.holder == HUMAN and lease.viewer_id == viewer_id:',
-                 '        if lease.holder == HUMAN and (lease.viewer_id == viewer_id or unless_human):')
+    # Keep Hermes' screen-specific ownership checks (1.1.3+) and make the
+    # handoff refuse an existing human owner under the same file lock.
+    replace_once(lease, 'def acquire(viewer_id: str, *, profile_key:',
+                 'def acquire(viewer_id: str, *, unless_human: bool = False, profile_key:')
+    owner_check = '        if lease.holder == HUMAN and lease.viewer_id == viewer_id'
+    replace_once(lease, owner_check,
+                 '        if unless_human and lease.holder == HUMAN:\n'
+                 '            return False\n' + owner_check)
     # The built-in Desktop observer normally stays connected during human control.
     # A Hobcrew sign-in is private to the short-lived viewer, so existing native
     # watchers must stop receiving frames too.
